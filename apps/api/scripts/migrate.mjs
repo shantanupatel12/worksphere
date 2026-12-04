@@ -22,6 +22,7 @@ const EXPECTED_TABLES = [
   "tasks",
   "activity_logs",
   "notification_jobs",
+  "refresh_tokens",
 ];
 
 function getDatabaseUrl() {
@@ -98,7 +99,7 @@ async function verifyTables(client) {
     return;
   }
 
-  console.log("All 7 expected tables verified successfully.");
+  console.log(`All ${EXPECTED_TABLES.length} expected tables verified successfully.`);
 }
 
 async function main() {
