@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# Environment files (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Logs & test artifacts
+*.log
+coverage/
+playwright-report/
+test-results/
+
+# OS / editor files
+.DS_Store
+Thumbs.db
