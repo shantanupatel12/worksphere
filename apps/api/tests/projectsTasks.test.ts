@@ -301,4 +301,139 @@ describe("Day 4: Projects, Tasks, Role Permissions, Tenant Isolation & Optimisti
     expect(fetched.body.task.title).toBe(winnerRes.body.task.title);
     expect(fetched.body.task.version).toBe(2);
   });
+
+  it("unassigns only same-tenant tasks and preserves history when removing a member with assigned tasks", async () => {
+    const [ownerA, ownerB, sharedMember] = await Promise.all([
+      registerUser("rem-owner-a"),
+      registerUser("rem-owner-b"),
+      registerUser("rem-shared"),
+    ]);
+
+    const [orgARes, orgBRes] = await Promise.all([
+      request(app)
+        .post("/api/v1/organizations")
+        .set("Authorization", `Bearer ${ownerA.accessToken}`)
+        .send({ name: "Remove Org A", slug: `rem-a-${tag()}` }),
+      request(app)
+        .post("/api/v1/organizations")
+        .set("Authorization", `Bearer ${ownerB.accessToken}`)
+        .send({ name: "Remove Org B", slug: `rem-b-${tag()}` }),
+    ]);
+    const orgAId = orgARes.body.organization.id as string;
+    const orgBId = orgBRes.body.organization.id as string;
+    createdOrgIds.push(orgAId, orgBId);
+
+    const [addARes, addBRes] = await Promise.all([
+      request(app)
+        .post(`/api/v1/organizations/${orgAId}/members`)
+        .set("Authorization", `Bearer ${ownerA.accessToken}`)
+        .send({ email: sharedMember.email, role: "member" }),
+      request(app)
+        .post(`/api/v1/organizations/${orgBId}/members`)
+        .set("Authorization", `Bearer ${ownerB.accessToken}`)
+        .send({ email: sharedMember.email, role: "member" }),
+    ]);
+    expect(addARes.status).toBe(201);
+    expect(addBRes.status).toBe(201);
+    const memberAId = addARes.body.member.id as string;
+
+    const [projARes, projBRes] = await Promise.all([
+      request(app)
+        .post(`/api/v1/organizations/${orgAId}/projects`)
+        .set("Authorization", `Bearer ${ownerA.accessToken}`)
+        .send({ name: "Proj A" }),
+      request(app)
+        .post(`/api/v1/organizations/${orgBId}/projects`)
+        .set("Authorization", `Bearer ${ownerB.accessToken}`)
+        .send({ name: "Proj B" }),
+    ]);
+    const projAId = projARes.body.project.id as string;
+    const projBId = projBRes.body.project.id as string;
+
+    const [taskARes, taskBRes] = await Promise.all([
+      request(app)
+        .post(`/api/v1/organizations/${orgAId}/tasks`)
+        .set("Authorization", `Bearer ${ownerA.accessToken}`)
+        .send({ projectId: projAId, title: "Org A Assigned Task", assignedTo: sharedMember.id }),
+      request(app)
+        .post(`/api/v1/organizations/${orgBId}/tasks`)
+        .set("Authorization", `Bearer ${ownerB.accessToken}`)
+        .send({ projectId: projBId, title: "Org B Assigned Task", assignedTo: sharedMember.id }),
+    ]);
+    expect(taskARes.status).toBe(201);
+    expect(taskBRes.status).toBe(201);
+    const taskAId = taskARes.body.task.id as string;
+    const taskBId = taskBRes.body.task.id as string;
+
+    // Removing sharedMember from Org A must succeed (200) instead of failing with FK 500
+    const removeRes = await request(app)
+      .delete(`/api/v1/organizations/${orgAId}/members/${memberAId}`)
+      .set("Authorization", `Bearer ${ownerA.accessToken}`);
+    expect(removeRes.status).toBe(200);
+
+    // Org A task is preserved, unassigned, and version incremented (1 -> 2)
+    const fetchedTaskA = await request(app)
+      .get(`/api/v1/organizations/${orgAId}/tasks/${taskAId}`)
+      .set("Authorization", `Bearer ${ownerA.accessToken}`);
+    expect(fetchedTaskA.status).toBe(200);
+    expect(fetchedTaskA.body.task.assignedTo).toBeNull();
+    expect(fetchedTaskA.body.task.version).toBe(2);
+
+    // Org A activity logs record both task unassignment and membership removal
+    const activityARes = await request(app)
+      .get(`/api/v1/organizations/${orgAId}/activity?limit=25&offset=0`)
+      .set("Authorization", `Bearer ${ownerA.accessToken}`);
+    expect(activityARes.status).toBe(200);
+    const logs = activityARes.body.activityLogs as Array<{
+      entityType: string;
+      entityId: string;
+      action: string;
+      metadata: Record<string, unknown>;
+    }>;
+    expect(
+      logs.some(
+        (l) =>
+          l.entityType === "task" &&
+          l.entityId === taskAId &&
+          l.action === "task.updated" &&
+          l.metadata.reason === "member_removed" &&
+          l.metadata.assignedTo === null &&
+          l.metadata.version === 2
+      )
+    ).toBe(true);
+    expect(
+      logs.some(
+        (l) =>
+          l.entityType === "membership" &&
+          l.entityId === memberAId &&
+          l.action === "membership.removed" &&
+          l.metadata.unassignedTaskCount === 1
+      )
+    ).toBe(true);
+
+    // Removed user loses Org A access immediately
+    const removedAccessA = await request(app)
+      .get(`/api/v1/organizations/${orgAId}/tasks`)
+      .set("Authorization", `Bearer ${sharedMember.accessToken}`);
+    expect(removedAccessA.status).toBe(403);
+
+    // Org B membership and assigned task remain completely untouched
+    const fetchedTaskB = await request(app)
+      .get(`/api/v1/organizations/${orgBId}/tasks/${taskBId}`)
+      .set("Authorization", `Bearer ${sharedMember.accessToken}`);
+    expect(fetchedTaskB.status).toBe(200);
+    expect(fetchedTaskB.body.task.assignedTo).toBe(sharedMember.id);
+    expect(fetchedTaskB.body.task.version).toBe(1);
+
+    // Last owner protection remains enforced
+    const membersARes = await request(app)
+      .get(`/api/v1/organizations/${orgAId}/members`)
+      .set("Authorization", `Bearer ${ownerA.accessToken}`);
+    const ownerAMembershipId = membersARes.body.members[0].id as string;
+    const removeLastOwner = await request(app)
+      .delete(`/api/v1/organizations/${orgAId}/members/${ownerAMembershipId}`)
+      .set("Authorization", `Bearer ${ownerA.accessToken}`);
+    expect(removeLastOwner.status).toBe(400);
+    expect(removeLastOwner.body.error.code).toBe("LAST_OWNER_REQUIRED");
+  });
 });

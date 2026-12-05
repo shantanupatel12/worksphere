@@ -499,6 +499,37 @@ export async function deleteMemberInOrg(input: {
       return { status: "last_owner" };
     }
 
+    const unassignedTasksRes = await client.query<{ id: string; version: number }>(
+      `
+      UPDATE tasks
+      SET assigned_to = NULL,
+          version = version + 1
+      WHERE organization_id = $1 AND assigned_to = $2
+      RETURNING id, version
+      `,
+      [input.organizationId, target.user_id]
+    );
+
+    for (const task of unassignedTasksRes.rows) {
+      await recordActivityLog(
+        {
+          organizationId: input.organizationId,
+          actorUserId: input.actorUserId,
+          entityType: "task",
+          entityId: task.id,
+          action: "task.updated",
+          metadata: {
+            version: task.version,
+            assignedTo: null,
+            reason: "member_removed",
+            removedUserId: target.user_id,
+            removedMemberId: target.id,
+          },
+        },
+        client
+      );
+    }
+
     await client.query(
       `
       DELETE FROM memberships
@@ -514,7 +545,11 @@ export async function deleteMemberInOrg(input: {
         entityType: "membership",
         entityId: target.id,
         action: "membership.removed",
-        metadata: { userId: target.user_id, role: target.role },
+        metadata: {
+          userId: target.user_id,
+          role: target.role,
+          unassignedTaskCount: unassignedTasksRes.rows.length,
+        },
       },
       client
     );
