@@ -33,4 +33,15 @@ describe("Health & Readiness endpoints", () => {
       database: "connected",
     });
   });
+
+  it("GET /api/v1/openapi.json and /api/v1/docs/ serve API documentation", async () => {
+    const specRes = await request(app).get("/api/v1/openapi.json");
+    expect(specRes.status).toBe(200);
+    expect(specRes.body.openapi).toBe("3.0.3");
+    expect(specRes.body.paths["/api/v1/auth/login"]).toBeDefined();
+
+    const docsRes = await request(app).get("/api/v1/docs/");
+    expect(docsRes.status).toBe(200);
+    expect(docsRes.text).toContain("Swagger UI");
+  });
 });

@@ -1,0 +1,227 @@
+export const openApiSpec = {
+  openapi: "3.0.3",
+  info: {
+    title: "WorkSphere Core API",
+    version: "1.0.0",
+    description:
+      "Multi-tenant project management and workflow automation REST API (Express + PostgreSQL).",
+  },
+  servers: [{ url: "/", description: "Current API host" }],
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
+      },
+    },
+    schemas: {
+      ErrorResponse: {
+        type: "object",
+        properties: {
+          error: {
+            type: "object",
+            properties: {
+              code: { type: "string", example: "VALIDATION_ERROR" },
+              message: { type: "string", example: "Request validation failed" },
+              requestId: { type: "string", example: "550e8400-e29b-41d4-a716-446655440000" },
+              details: {},
+            },
+          },
+        },
+      },
+    },
+  },
+  paths: {
+    "/health": {
+      get: {
+        tags: ["Health"],
+        summary: "Liveness check",
+        responses: { "200": { description: "Service is alive" } },
+      },
+    },
+    "/ready": {
+      get: {
+        tags: ["Health"],
+        summary: "Readiness check (verifies PostgreSQL)",
+        responses: {
+          "200": { description: "Database reachable" },
+          "503": { description: "Database unreachable" },
+        },
+      },
+    },
+    "/api/v1/auth/register": {
+      post: {
+        tags: ["Auth"],
+        summary: "Register a new user account",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["email", "fullName", "password"],
+                properties: {
+                  email: { type: "string", format: "email" },
+                  fullName: { type: "string" },
+                  password: { type: "string", minLength: 8 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "201": { description: "User created with access and refresh tokens" },
+          "400": { description: "Validation error" },
+          "409": { description: "Email already exists" },
+        },
+      },
+    },
+    "/api/v1/auth/login": {
+      post: {
+        tags: ["Auth"],
+        summary: "Log in with email and password",
+        responses: {
+          "200": { description: "Authenticated tokens returned" },
+          "401": { description: "Invalid credentials" },
+        },
+      },
+    },
+    "/api/v1/auth/refresh": {
+      post: {
+        tags: ["Auth"],
+        summary: "Rotate refresh token (with reuse detection)",
+        responses: {
+          "200": { description: "New token pair issued" },
+          "401": { description: "Invalid, expired, or reused refresh token" },
+        },
+      },
+    },
+    "/api/v1/auth/logout": {
+      post: {
+        tags: ["Auth"],
+        summary: "Revoke refresh token in database",
+        responses: { "200": { description: "Logged out" } },
+      },
+    },
+    "/api/v1/auth/me": {
+      get: {
+        tags: ["Auth"],
+        summary: "Get current authenticated user",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          "200": { description: "User profile" },
+          "401": { description: "Missing or invalid access token" },
+        },
+      },
+    },
+    "/api/v1/organizations": {
+      get: {
+        tags: ["Organizations"],
+        summary: "List organizations where the caller holds membership",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Organizations list" } },
+      },
+      post: {
+        tags: ["Organizations"],
+        summary: "Create organization and assign caller as owner",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          "201": { description: "Organization created" },
+          "409": { description: "Slug already exists" },
+        },
+      },
+    },
+    "/api/v1/organizations/{orgId}/members": {
+      get: {
+        tags: ["Memberships"],
+        summary: "List organization members",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Members list" }, "403": { description: "Cross-tenant denied" } },
+      },
+      post: {
+        tags: ["Memberships"],
+        summary: "Add existing user to organization (owner only)",
+        security: [{ bearerAuth: [] }],
+        responses: { "201": { description: "Member added" }, "403": { description: "Owner role required" } },
+      },
+    },
+    "/api/v1/organizations/{orgId}/projects": {
+      get: {
+        tags: ["Projects"],
+        summary: "List organization projects (supports status, limit, offset)",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Paginated projects" } },
+      },
+      post: {
+        tags: ["Projects"],
+        summary: "Create project (owner or project_manager)",
+        security: [{ bearerAuth: [] }],
+        responses: { "201": { description: "Project created" }, "403": { description: "Insufficient role" } },
+      },
+    },
+    "/api/v1/organizations/{orgId}/tasks": {
+      get: {
+        tags: ["Tasks"],
+        summary: "List organization tasks (supports projectId, status, priority, limit, offset)",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Paginated tasks" } },
+      },
+      post: {
+        tags: ["Tasks"],
+        summary: "Create task (owner or project_manager)",
+        security: [{ bearerAuth: [] }],
+        responses: { "201": { description: "Task created (v1)" } },
+      },
+    },
+    "/api/v1/organizations/{orgId}/tasks/{taskId}": {
+      get: {
+        tags: ["Tasks"],
+        summary: "Get task details",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Task record" }, "404": { description: "Task not found" } },
+      },
+      patch: {
+        tags: ["Tasks"],
+        summary: "Update task with optimistic concurrency version check",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          "200": { description: "Task updated and version incremented" },
+          "409": { description: "VERSION_CONFLICT — stale version rejected without overwriting" },
+        },
+      },
+    },
+    "/api/v1/organizations/{orgId}/notifications": {
+      get: {
+        tags: ["Notifications"],
+        summary: "List caller's notifications in the organization",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Notifications list" } },
+      },
+    },
+    "/api/v1/organizations/{orgId}/notification-jobs/process": {
+      post: {
+        tags: ["Notifications"],
+        summary: "Process due notification jobs (owner or project_manager)",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Job processing summary" } },
+      },
+    },
+    "/api/v1/platform/organizations": {
+      get: {
+        tags: ["Platform Admin"],
+        summary: "List all organizations across the platform (platform_admin only)",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "All organizations" }, "403": { description: "Platform admin required" } },
+      },
+    },
+    "/api/v1/platform/organizations/{orgId}/status": {
+      patch: {
+        tags: ["Platform Admin"],
+        summary: "Activate or suspend an organization (platform_admin only)",
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Organization status updated" } },
+      },
+    },
+  },
+} as const;

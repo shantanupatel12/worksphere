@@ -1,0 +1,36 @@
+{
+  "organizationId": "org-demo-1",
+  "totalTasks": 3,
+  "byStatus": {
+    "todo": 1,
+    "in_progress": 1,
+    "in_review": 0,
+    "done": 1
+  },
+  "byPriority": {
+    "low": 0,
+    "medium": 1,
+    "high": 1,
+    "urgent": 1
+  },
+  "overdueCount": 1,
+  "completionRate": 33.33,
+  "avgCycleTimeHours": 24.0,
+  "healthStatus": "at_risk",
+  "workloadByAssignee": [
+    {
+      "assignee": "user-asha",
+      "total": 2,
+      "open": 1,
+      "done": 1,
+      "overdue": 1
+    },
+    {
+      "assignee": "user-rohan",
+      "total": 1,
+      "open": 1,
+      "done": 0,
+      "overdue": 0
+    }
+  ]
+}

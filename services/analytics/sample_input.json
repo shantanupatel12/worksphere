@@ -1,0 +1,32 @@
+{
+  "organizationId": "org-demo-1",
+  "asOf": "2026-12-05T12:00:00Z",
+  "tasks": [
+    {
+      "id": "t-1",
+      "title": "Design multi-tenant schema",
+      "status": "done",
+      "priority": "high",
+      "assignedTo": "user-asha",
+      "dueDate": "2026-12-03T12:00:00Z",
+      "createdAt": "2026-12-01T10:00:00Z",
+      "completedAt": "2026-12-02T10:00:00Z"
+    },
+    {
+      "id": "t-2",
+      "title": "Implement optimistic locking",
+      "status": "in_progress",
+      "priority": "urgent",
+      "assignedTo": "user-asha",
+      "dueDate": "2026-12-04T12:00:00Z"
+    },
+    {
+      "id": "t-3",
+      "title": "Write E2E tests",
+      "status": "todo",
+      "priority": "medium",
+      "assignedTo": "user-rohan",
+      "dueDate": "2026-12-10T12:00:00Z"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ node_modules/
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Environment files (never commit real secrets)
 .env
