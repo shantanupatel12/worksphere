@@ -15,6 +15,7 @@ import { taskRouter } from "./routes/task.routes.js";
 
 export function createApp() {
   const app = express();
+  app.set("trust proxy", 1);
 
   const allowedOrigins = env.CORS_ORIGIN.split(",")
     .map((origin) => origin.trim())

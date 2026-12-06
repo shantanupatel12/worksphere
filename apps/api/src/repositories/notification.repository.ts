@@ -152,6 +152,30 @@ export async function enqueueNotificationJob(
   return { job: mapJobRow(existingRes.rows[0]!), inserted: false };
 }
 
+export async function reclaimStaleProcessingJobs(input: {
+  staleAfterSeconds: number;
+  organizationId?: string;
+}): Promise<number> {
+  const safeThresholdSeconds = Math.max(0, Math.floor(input.staleAfterSeconds));
+
+  const res = await pool.query<{ id: string }>(
+    `
+    UPDATE notification_jobs
+    SET
+      status = 'failed',
+      last_error = COALESCE(last_error, 'Reclaimed stale processing job after worker interruption'),
+      next_run_at = NOW()
+    WHERE status = 'processing'
+      AND updated_at <= NOW() - ($1 * INTERVAL '1 second')
+      AND ($2::uuid IS NULL OR organization_id = $2)
+    RETURNING id
+    `,
+    [safeThresholdSeconds, input.organizationId ?? null]
+  );
+
+  return res.rowCount ?? 0;
+}
+
 export async function claimDueNotificationJobs(input: {
   limit: number;
   organizationId?: string;

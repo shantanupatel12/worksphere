@@ -26,3 +26,6 @@ export const notFound = (code: string, message: string) =>
 
 export const conflict = (code: string, message: string) =>
   new AppError(409, code, message);
+
+export const tooManyRequests = (code: string, message: string) =>
+  new AppError(429, code, message);
