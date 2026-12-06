@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:migrate": "node scripts/migrate.mjs",
-    "db:verify": "node scripts/migrate.mjs --verify-only"
+    "db:verify": "node scripts/migrate.mjs --verify-only",
+    "db:seed": "node scripts/seed.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",

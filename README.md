@@ -181,9 +181,18 @@ npm --prefix apps/api run db:migrate
 
 # Verify tables without modifying schema
 npm --prefix apps/api run db:verify
+
+# Seed demo organization and accounts (requires SEED_DEMO_PASSWORD >= 12 chars in .env; blocked when NODE_ENV=production)
+npm --prefix apps/api run db:seed
 ```
 
-*(Note: No automated seed script exists yet; create initial users via `/register` or `POST /api/v1/auth/register`.)*
+### Demo Seed Accounts (`npm --prefix apps/api run db:seed`)
+The idempotent [seed.mjs](apps/api/scripts/seed.mjs) script seeds **Acme Demo Workspace** (`slug: acme-demo`), 3 sample projects, 5 sample tasks, sample activity/notification records, and 5 synthetic accounts using whatever password you set in `SEED_DEMO_PASSWORD` in `.env`:
+* `admin@worksphere.demo` — `platform_admin` (platform-level role, intentionally no organization membership)
+* `owner@worksphere.demo` — `owner` in `acme-demo`
+* `pm@worksphere.demo` — `project_manager` in `acme-demo`
+* `member@worksphere.demo` — `member` in `acme-demo`
+* `auditor@worksphere.demo` — `auditor` in `acme-demo` (read-only)
 
 ---
 
