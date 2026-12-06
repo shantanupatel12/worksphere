@@ -1,8 +1,12 @@
 import crypto from "node:crypto";
+import express from "express";
 import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { closePool, pool } from "../src/db/pool.js";
+import { errorHandler } from "../src/middleware/errorHandler.js";
+import { requestIdMiddleware } from "../src/middleware/requestId.js";
+import { createAuthRouter } from "../src/routes/auth.routes.js";
 import { hashToken } from "../src/utils/crypto.js";
 
 const app = createApp();
@@ -210,5 +214,106 @@ describe("Auth API (/api/v1/auth)", () => {
       refreshToken: reg.body.refreshToken,
     });
     expect(afterLogout.status).toBe(401);
+  });
+
+  it("rate limits /login (by ip + lowercased email), /register, and /refresh with 429", async () => {
+    const rateLimitedApp = express();
+    rateLimitedApp.set("trust proxy", 1);
+    rateLimitedApp.use(requestIdMiddleware);
+    rateLimitedApp.use(express.json({ limit: "64kb" }));
+    rateLimitedApp.use(
+      "/api/v1/auth",
+      createAuthRouter({
+        windowMs: 60_000,
+        registerMax: 2,
+        loginMax: 2,
+        refreshMax: 2,
+      })
+    );
+    rateLimitedApp.use(errorHandler);
+
+    // /login keyed by ip + lowercased email
+    const loginEmail = makeTestEmail("ratelimit-login");
+    const login1 = await request(rateLimitedApp)
+      .post("/api/v1/auth/login")
+      .set("X-Forwarded-For", "198.51.100.10")
+      .send({ email: `  ${loginEmail.toUpperCase()}  `, password: "WrongPassword123!" });
+    expect(login1.status).toBe(401);
+
+    const login2 = await request(rateLimitedApp)
+      .post("/api/v1/auth/login")
+      .set("X-Forwarded-For", "198.51.100.10")
+      .send({ email: loginEmail.toLowerCase(), password: "WrongPassword123!" });
+    expect(login2.status).toBe(401);
+
+    const login3Blocked = await request(rateLimitedApp)
+      .post("/api/v1/auth/login")
+      .set("X-Forwarded-For", "198.51.100.10")
+      .send({ email: loginEmail.toUpperCase(), password: "WrongPassword123!" });
+    expect(login3Blocked.status).toBe(429);
+    expect(login3Blocked.body.error.code).toBe("RATE_LIMITED");
+    expect(login3Blocked.headers["retry-after"]).toBeTruthy();
+
+    // Different email from the same IP is NOT blocked by first email's bucket
+    const otherEmailSameIp = await request(rateLimitedApp)
+      .post("/api/v1/auth/login")
+      .set("X-Forwarded-For", "198.51.100.10")
+      .send({ email: makeTestEmail("ratelimit-other"), password: "WrongPassword123!" });
+    expect(otherEmailSameIp.status).toBe(401);
+
+    // Same email from a different proxied IP is NOT blocked either
+    const sameEmailOtherIp = await request(rateLimitedApp)
+      .post("/api/v1/auth/login")
+      .set("X-Forwarded-For", "198.51.100.11")
+      .send({ email: loginEmail.toLowerCase(), password: "WrongPassword123!" });
+    expect(sameEmailOtherIp.status).toBe(401);
+
+    // /register rate limit
+    const regIp = "198.51.100.20";
+    const reg1 = await request(rateLimitedApp)
+      .post("/api/v1/auth/register")
+      .set("X-Forwarded-For", regIp)
+      .send({ email: "invalid-email", fullName: "A", password: "short" });
+    expect(reg1.status).toBe(400);
+
+    const reg2 = await request(rateLimitedApp)
+      .post("/api/v1/auth/register")
+      .set("X-Forwarded-For", regIp)
+      .send({ email: "invalid-email", fullName: "A", password: "short" });
+    expect(reg2.status).toBe(400);
+
+    const reg3Blocked = await request(rateLimitedApp)
+      .post("/api/v1/auth/register")
+      .set("X-Forwarded-For", regIp)
+      .send({
+        email: makeTestEmail("ratelimit-reg"),
+        fullName: "Blocked User",
+        password: "StrongPassword123!",
+      });
+    expect(reg3Blocked.status).toBe(429);
+    expect(reg3Blocked.body.error.code).toBe("RATE_LIMITED");
+    expect(reg3Blocked.headers["retry-after"]).toBeTruthy();
+
+    // /refresh rate limit
+    const refreshIp = "198.51.100.30";
+    const ref1 = await request(rateLimitedApp)
+      .post("/api/v1/auth/refresh")
+      .set("X-Forwarded-For", refreshIp)
+      .send({ refreshToken: "non-existent-refresh-token-value-1" });
+    expect(ref1.status).toBe(401);
+
+    const ref2 = await request(rateLimitedApp)
+      .post("/api/v1/auth/refresh")
+      .set("X-Forwarded-For", refreshIp)
+      .send({ refreshToken: "non-existent-refresh-token-value-2" });
+    expect(ref2.status).toBe(401);
+
+    const ref3Blocked = await request(rateLimitedApp)
+      .post("/api/v1/auth/refresh")
+      .set("X-Forwarded-For", refreshIp)
+      .send({ refreshToken: "non-existent-refresh-token-value-3" });
+    expect(ref3Blocked.status).toBe(429);
+    expect(ref3Blocked.body.error.code).toBe("RATE_LIMITED");
+    expect(ref3Blocked.headers["retry-after"]).toBeTruthy();
   });
 });

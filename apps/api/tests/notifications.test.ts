@@ -3,7 +3,10 @@ import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { closePool, pool } from "../src/db/pool.js";
-import { enqueueNotificationJob } from "../src/repositories/notification.repository.js";
+import {
+  claimDueNotificationJobs,
+  enqueueNotificationJob,
+} from "../src/repositories/notification.repository.js";
 import { processPendingNotificationJobs } from "../src/services/notificationWorker.service.js";
 
 const app = createApp();
@@ -201,5 +204,130 @@ describe("Day 4: Idempotent Notification Jobs & Safe Retries", () => {
       attempts: 2,
       last_error: "Failure 2",
     });
+  });
+
+  it("reclaims stale 'processing' jobs on worker restart without creating duplicate notifications", async () => {
+    const [owner, member] = await Promise.all([
+      registerUser("notif-reclaim-owner"),
+      registerUser("notif-reclaim-member"),
+    ]);
+
+    const orgRes = await request(app)
+      .post("/api/v1/organizations")
+      .set("Authorization", `Bearer ${owner.accessToken}`)
+      .send({ name: "Reclaim Org", slug: `reclaim-${tag()}` });
+    const orgId = orgRes.body.organization.id as string;
+    createdOrgIds.push(orgId);
+
+    const addMember = await request(app)
+      .post(`/api/v1/organizations/${orgId}/members`)
+      .set("Authorization", `Bearer ${owner.accessToken}`)
+      .send({ email: member.email, role: "member" });
+    expect(addMember.status).toBe(201);
+
+    // 1. Enqueue and claim a job, simulating an unexpected worker crash while in 'processing'
+    const crashKey = `crash-recovery:${orgId}:${tag()}`;
+    await enqueueNotificationJob({
+      organizationId: orgId,
+      recipientUserId: member.id,
+      taskId: null,
+      eventType: "task.assigned",
+      idempotencyKey: crashKey,
+      payload: { taskTitle: "Recovered task" },
+    });
+
+    const claimedBeforeCrash = await claimDueNotificationJobs({
+      organizationId: orgId,
+      limit: 10,
+    });
+    expect(claimedBeforeCrash).toHaveLength(1);
+    expect(claimedBeforeCrash[0]?.status).toBe("processing");
+
+    // Fresh 'processing' job must NOT be reclaimed before the threshold elapses
+    const freshRun = await processPendingNotificationJobs({
+      organizationId: orgId,
+      staleAfterSeconds: 60,
+    });
+    expect(freshRun.claimed).toBe(0);
+
+    // Configurable threshold (0s) reclaims the stuck job and delivers exactly 1 notification
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const recoveredRun = await processPendingNotificationJobs({
+      organizationId: orgId,
+      staleAfterSeconds: 0,
+    });
+    expect(recoveredRun).toEqual({
+      claimed: 1,
+      completed: 1,
+      failed: 0,
+      notificationsCreated: 1,
+    });
+
+    // 2. Simulate a crash AFTER notification insert but BEFORE marking job completed (stale updated_at)
+    const duplicateCrashKey = `crash-after-delivery:${orgId}:${tag()}`;
+    const staleJobInsert = await pool.query<{ id: string }>(
+      `
+      INSERT INTO notification_jobs (
+        organization_id,
+        recipient_user_id,
+        task_id,
+        event_type,
+        idempotency_key,
+        payload,
+        status,
+        attempts,
+        max_attempts,
+        updated_at
+      )
+      VALUES (
+        $1,
+        $2,
+        NULL,
+        'task.assigned',
+        $3,
+        '{"taskTitle":"Already notified"}'::jsonb,
+        'processing',
+        1,
+        3,
+        NOW() - INTERVAL '10 minutes'
+      )
+      RETURNING id
+      `,
+      [orgId, member.id, duplicateCrashKey]
+    );
+    const staleJobId = staleJobInsert.rows[0]!.id;
+
+    await pool.query(
+      `
+      INSERT INTO notifications (
+        organization_id,
+        recipient_user_id,
+        task_id,
+        notification_job_id,
+        event_type,
+        idempotency_key,
+        message
+      )
+      VALUES ($1, $2, NULL, $3, 'task.assigned', $4, 'You were assigned to "Already notified".')
+      `,
+      [orgId, member.id, staleJobId, duplicateCrashKey]
+    );
+
+    // Default stale threshold (300s) reclaims it, completes the job, and creates 0 duplicate notifications
+    const defaultThresholdRun = await processPendingNotificationJobs({
+      organizationId: orgId,
+    });
+    expect(defaultThresholdRun).toEqual({
+      claimed: 1,
+      completed: 1,
+      failed: 0,
+      notificationsCreated: 0,
+    });
+
+    const notifsRes = await request(app)
+      .get(`/api/v1/organizations/${orgId}/notifications`)
+      .set("Authorization", `Bearer ${member.accessToken}`);
+    expect(notifsRes.status).toBe(200);
+    expect(notifsRes.body.notifications).toHaveLength(2);
   });
 });

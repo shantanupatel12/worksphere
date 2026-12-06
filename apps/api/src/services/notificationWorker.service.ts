@@ -28,14 +28,23 @@ export async function listMyNotifications(input: {
   return notificationRepo.listNotificationsForUserInOrg(input);
 }
 
+export const DEFAULT_STALE_PROCESSING_SECONDS = 300;
+
 export async function processPendingNotificationJobs(options?: {
   limit?: number;
   organizationId?: string;
   retryDelaySeconds?: number;
+  staleAfterSeconds?: number;
   deliverFn?: (job: NotificationJobRecord) => Promise<void>;
 }): Promise<WorkerProcessResult> {
   const limit = options?.limit ?? 25;
   const retryDelaySeconds = options?.retryDelaySeconds ?? 0;
+  const staleAfterSeconds = options?.staleAfterSeconds ?? DEFAULT_STALE_PROCESSING_SECONDS;
+
+  await notificationRepo.reclaimStaleProcessingJobs({
+    staleAfterSeconds,
+    organizationId: options?.organizationId,
+  });
 
   const jobs = await notificationRepo.claimDueNotificationJobs({
     limit,
