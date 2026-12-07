@@ -4,6 +4,11 @@ import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
+import {
+  CardSkeleton,
+  TaskPriorityBadge,
+  TaskStatusBadge,
+} from "@/components/DashboardVisuals";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import {
   ApiError,
@@ -202,31 +207,38 @@ export default function TasksPage() {
   return (
     <ProtectedRoute>
       <AppShell>
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">Tasks</h1>
-              <p className="mt-1 text-sm text-slate-600">
-                {activeOrg
-                  ? `${activeOrg.name} — optimistic concurrency protected (HTTP 409)`
-                  : "Select or create an organization on the Dashboard first."}
-              </p>
+        <div className="ws-page-enter space-y-6">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tasks</h1>
+                <p className="mt-1 text-sm text-slate-600">
+                  {activeOrg
+                    ? `${activeOrg.name} — optimistic concurrency protected (HTTP 409)`
+                    : "Select or create an organization on the Dashboard first."}
+                </p>
+              </div>
+              {activeOrg && (
+                <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200">
+                  {tasks.length} tasks loaded
+                </span>
+              )}
             </div>
           </div>
 
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
             >
               {error}
             </div>
           )}
 
           {!activeOrg ? (
-            <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
+            <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
               No active organization.{" "}
-              <Link href="/dashboard" className="font-medium text-slate-900 underline">
+              <Link href="/dashboard" className="font-semibold text-indigo-600 underline">
                 Go to Dashboard
               </Link>
               .
@@ -234,12 +246,12 @@ export default function TasksPage() {
           ) : (
             <>
               {canCreateAssign && (
-                <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+                <section className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-sm">
                   <h2 className="text-base font-semibold text-slate-900">Create Task</h2>
                   {projects.length === 0 ? (
                     <p className="mt-2 text-sm text-slate-600">
                       Create a project on the{" "}
-                      <Link href="/projects" className="font-medium underline">
+                      <Link href="/projects" className="font-semibold text-indigo-600 underline">
                         Projects page
                       </Link>{" "}
                       first.
@@ -247,13 +259,13 @@ export default function TasksPage() {
                   ) : (
                     <form
                       onSubmit={(e) => void handleCreateTask(e)}
-                      className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                      className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
                     >
                       <select
                         aria-label="Project"
                         value={newProjectId}
                         onChange={(e) => setNewProjectId(e.target.value)}
-                        className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       >
                         {projects.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -267,20 +279,20 @@ export default function TasksPage() {
                         value={newTitle}
                         onChange={(e) => setNewTitle(e.target.value)}
                         placeholder="Task title"
-                        className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       />
                       <input
                         type="text"
                         value={newDescription}
                         onChange={(e) => setNewDescription(e.target.value)}
                         placeholder="Description"
-                        className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       />
                       <select
                         aria-label="Task priority"
                         value={newPriority}
                         onChange={(e) => setNewPriority(e.target.value as TaskPriority)}
-                        className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       >
                         <option value="low">Priority: low</option>
                         <option value="medium">Priority: medium</option>
@@ -291,7 +303,7 @@ export default function TasksPage() {
                         aria-label="Assignee"
                         value={newAssignedTo}
                         onChange={(e) => setNewAssignedTo(e.target.value)}
-                        className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       >
                         <option value="">Unassigned</option>
                         {members.map((m) => (
@@ -303,7 +315,7 @@ export default function TasksPage() {
                       <button
                         type="submit"
                         disabled={creating}
-                        className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-indigo-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60"
                       >
                         {creating ? "Creating..." : "Create task"}
                       </button>
@@ -313,18 +325,18 @@ export default function TasksPage() {
               )}
 
               {editingTask && (
-                <section className="rounded-lg border border-slate-300 bg-white p-5 shadow-md">
+                <section className="rounded-xl border border-indigo-200 bg-white p-5 shadow-md">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-semibold text-slate-900">
                       Edit Task{" "}
-                      <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700">
+                      <span className="ml-2 rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-700">
                         v{editingTask.version}
                       </span>
                     </h2>
                     <button
                       type="button"
                       onClick={() => setEditingTask(null)}
-                      className="text-xs font-medium text-slate-600 underline"
+                      className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
                     >
                       Close
                     </button>
@@ -333,7 +345,7 @@ export default function TasksPage() {
                   {conflictInfo && (
                     <div
                       role="alert"
-                      className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+                      className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
                     >
                       <p className="font-semibold">
                         Version Conflict (HTTP 409 VERSION_CONFLICT)
@@ -350,7 +362,7 @@ export default function TasksPage() {
                         type="button"
                         disabled={reloadingConflict}
                         onClick={() => void handleReloadLatestTask()}
-                        className="mt-3 rounded-md bg-amber-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-60"
+                        className="mt-3 rounded-lg bg-amber-900 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-amber-800 disabled:opacity-60"
                       >
                         {reloadingConflict ? "Reloading..." : "Reload Latest Task"}
                       </button>
@@ -370,7 +382,7 @@ export default function TasksPage() {
                         required
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       />
                     </div>
                     <div>
@@ -381,7 +393,7 @@ export default function TasksPage() {
                         type="text"
                         value={editDescription}
                         onChange={(e) => setEditDescription(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       />
                     </div>
                     <div>
@@ -392,7 +404,7 @@ export default function TasksPage() {
                         aria-label="Edit task status"
                         value={editStatus}
                         onChange={(e) => setEditStatus(e.target.value as TaskStatus)}
-                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       >
                         <option value="todo">todo</option>
                         <option value="in_progress">in_progress</option>
@@ -408,7 +420,7 @@ export default function TasksPage() {
                         aria-label="Edit task priority"
                         value={editPriority}
                         onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
-                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       >
                         <option value="low">low</option>
                         <option value="medium">medium</option>
@@ -426,7 +438,7 @@ export default function TasksPage() {
                           aria-label="Edit task assignee"
                           value={editAssignedTo}
                           onChange={(e) => setEditAssignedTo(e.target.value)}
-                          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                         >
                           <option value="">Unassigned</option>
                           {members.map((m) => (
@@ -442,7 +454,7 @@ export default function TasksPage() {
                       <button
                         type="submit"
                         disabled={saving}
-                        className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-indigo-700 active:scale-[0.98] disabled:opacity-60"
                       >
                         {saving ? "Saving..." : `Save changes (v${editingTask.version})`}
                       </button>
@@ -451,13 +463,13 @@ export default function TasksPage() {
                 </section>
               )}
 
-              <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+              <section className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-center gap-3 pb-4">
                   <select
                     aria-label="Filter by project"
                     value={filterProjectId}
                     onChange={(e) => setFilterProjectId(e.target.value)}
-                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   >
                     <option value="">All projects</option>
                     {projects.map((p) => (
@@ -470,7 +482,7 @@ export default function TasksPage() {
                     aria-label="Filter by status"
                     value={filterStatus}
                     onChange={(e) => setFilterStatus(e.target.value as TaskStatus | "")}
-                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   >
                     <option value="">All statuses</option>
                     <option value="todo">todo</option>
@@ -482,7 +494,7 @@ export default function TasksPage() {
                     aria-label="Filter by priority"
                     value={filterPriority}
                     onChange={(e) => setFilterPriority(e.target.value as TaskPriority | "")}
-                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   >
                     <option value="">All priorities</option>
                     <option value="low">low</option>
@@ -493,57 +505,60 @@ export default function TasksPage() {
                 </div>
 
                 {loading ? (
-                  <p className="py-4 text-sm text-slate-600">Loading tasks...</p>
+                  <CardSkeleton rows={4} />
                 ) : tasks.length === 0 ? (
-                  <p className="py-4 text-sm text-slate-600">No tasks match these filters.</p>
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-600">
+                    No tasks match these filters.
+                  </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                      <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
+                      <thead className="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
                         <tr>
-                          <th className="px-3 py-2">Task</th>
-                          <th className="px-3 py-2">Project</th>
-                          <th className="px-3 py-2">Status</th>
-                          <th className="px-3 py-2">Priority</th>
-                          <th className="px-3 py-2">Assignee</th>
-                          <th className="px-3 py-2">Version</th>
-                          {canEdit && <th className="px-3 py-2 text-right">Action</th>}
+                          <th className="px-3 py-2.5">Task</th>
+                          <th className="px-3 py-2.5">Project</th>
+                          <th className="px-3 py-2.5">Status</th>
+                          <th className="px-3 py-2.5">Priority</th>
+                          <th className="px-3 py-2.5">Assignee</th>
+                          <th className="px-3 py-2.5">Version</th>
+                          {canEdit && <th className="px-3 py-2.5 text-right">Action</th>}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200">
+                      <tbody className="divide-y divide-slate-100">
                         {tasks.map((task) => (
-                          <tr key={task.id}>
-                            <td className="px-3 py-2.5">
+                          <tr
+                            key={task.id}
+                            className="transition-colors duration-150 hover:bg-slate-50/80"
+                          >
+                            <td className="px-3 py-3">
                               <p className="font-medium text-slate-900">{task.title}</p>
                               {task.description && (
                                 <p className="text-xs text-slate-500">{task.description}</p>
                               )}
                             </td>
-                            <td className="px-3 py-2.5 text-xs text-slate-600">
+                            <td className="px-3 py-3 text-xs text-slate-600">
                               {projectNames.get(task.projectId) ?? task.projectId}
                             </td>
-                            <td className="px-3 py-2.5">
-                              <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800">
-                                {task.status}
-                              </span>
+                            <td className="px-3 py-3">
+                              <TaskStatusBadge status={task.status} />
                             </td>
-                            <td className="px-3 py-2.5 text-xs text-slate-700">
-                              {task.priority}
+                            <td className="px-3 py-3">
+                              <TaskPriorityBadge priority={task.priority} />
                             </td>
-                            <td className="px-3 py-2.5 text-xs text-slate-600">
+                            <td className="px-3 py-3 text-xs text-slate-600">
                               {task.assignedTo
                                 ? (memberEmails.get(task.assignedTo) ?? task.assignedTo)
                                 : "Unassigned"}
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-xs text-slate-700">
+                            <td className="px-3 py-3 font-mono text-xs font-semibold text-slate-700">
                               v{task.version}
                             </td>
                             {canEdit && (
-                              <td className="px-3 py-2.5 text-right">
+                              <td className="px-3 py-3 text-right">
                                 <button
                                   type="button"
                                   onClick={() => openEditor(task)}
-                                  className="text-xs font-medium text-slate-800 underline"
+                                  className="rounded-md px-2.5 py-1 text-xs font-semibold text-indigo-600 transition-colors duration-150 hover:bg-indigo-50 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                 >
                                   Edit
                                 </button>
