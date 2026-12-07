@@ -5,3 +5,64 @@
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
+
+@keyframes wsFadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ws-page-enter {
+  animation: wsFadeSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ws-card-lift {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms ease;
+}
+
+.ws-card-lift:hover {
+  transform: translateY(-2px);
+}
+
+.ws-hero-perspective {
+  perspective: 1100px;
+}
+
+.ws-hero-tilt {
+  transform-style: preserve-3d;
+  transform: rotateY(-4deg) rotateX(2deg);
+  transition: transform 250ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 250ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ws-hero-perspective:hover .ws-hero-tilt {
+  transform: rotateY(0deg) rotateX(0deg) translateY(-4px);
+}
+
+.ws-hero-layer {
+  transform: translateZ(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-page-enter {
+    animation: none;
+  }
+
+  .ws-card-lift,
+  .ws-hero-tilt {
+    transition: none;
+    transform: none;
+  }
+
+  .ws-card-lift:hover,
+  .ws-hero-perspective:hover .ws-hero-tilt {
+    transform: none;
+  }
+}
