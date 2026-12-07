@@ -3,12 +3,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { CardSkeleton, KpiCard, OrgStatusBadge } from "@/components/DashboardVisuals";
+import {
+  PaginationControls,
+  slicePaginatedItems,
+} from "@/components/PaginationControls";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { ApiError, platformApi } from "@/lib/api";
 import type { OrgStatus, PlatformOrganizationSummary } from "@/types/api";
 
+const PLATFORM_PAGE_SIZE = 10;
+
 export default function PlatformAdminPage() {
   const [organizations, setOrganizations] = useState<PlatformOrganizationSummary[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasNextPage, setHasNextPage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -17,8 +25,13 @@ export default function PlatformAdminPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await platformApi.listOrganizations();
-      setOrganizations(res.organizations);
+      const res = await platformApi.listOrganizations(
+        PLATFORM_PAGE_SIZE + 1,
+        (page - 1) * PLATFORM_PAGE_SIZE
+      );
+      const sliced = slicePaginatedItems(res.organizations, PLATFORM_PAGE_SIZE);
+      setOrganizations(sliced.pageItems);
+      setHasNextPage(sliced.hasNext);
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Failed to load platform organizations"
@@ -26,7 +39,7 @@ export default function PlatformAdminPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     void loadOrganizations();
@@ -166,59 +179,83 @@ export default function PlatformAdminPage() {
               <CardSkeleton rows={4} />
             </div>
           ) : organizations.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-              No organizations registered yet.
+            <div className="space-y-4 rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+              <p>
+                {page > 1
+                  ? "No organizations on this page."
+                  : "No organizations registered yet."}
+              </p>
+              {(page > 1 || hasNextPage) && (
+                <PaginationControls
+                  page={page}
+                  hasNext={hasNextPage}
+                  loading={loading}
+                  onPageChange={setPage}
+                  ariaLabel="Platform organizations pagination"
+                />
+              )}
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white shadow-sm">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead className="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Organization</th>
-                    <th className="px-4 py-3">Slug</th>
-                    <th className="px-4 py-3">Members</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Created</th>
-                    <th className="px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {organizations.map((org) => (
-                    <tr
-                      key={org.id}
-                      className="transition-colors duration-150 hover:bg-slate-50/80"
-                    >
-                      <td className="px-4 py-3 font-medium text-slate-900">{org.name}</td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-600">{org.slug}</td>
-                      <td className="px-4 py-3 text-slate-700">{org.memberCount}</td>
-                      <td className="px-4 py-3">
-                        <OrgStatusBadge status={org.status} />
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">
-                        {new Date(org.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={updatingId === org.id}
-                          onClick={() => void handleStatusToggle(org)}
-                          className={`rounded-lg px-3 py-1 text-xs font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60 ${
-                            org.status === "active"
-                              ? "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                              : "border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
-                          }`}
-                        >
-                          {updatingId === org.id
-                            ? "Updating..."
-                            : org.status === "active"
-                              ? "Suspend"
-                              : "Activate"}
-                        </button>
-                      </td>
+            <div className="space-y-4 rounded-xl border border-slate-200/90 bg-white shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                  <thead className="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Organization</th>
+                      <th className="px-4 py-3">Slug</th>
+                      <th className="px-4 py-3">Members</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Created</th>
+                      <th className="px-4 py-3 text-right">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {organizations.map((org) => (
+                      <tr
+                        key={org.id}
+                        className="transition-colors duration-150 hover:bg-slate-50/80"
+                      >
+                        <td className="px-4 py-3 font-medium text-slate-900">{org.name}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-slate-600">{org.slug}</td>
+                        <td className="px-4 py-3 text-slate-700">{org.memberCount}</td>
+                        <td className="px-4 py-3">
+                          <OrgStatusBadge status={org.status} />
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-500">
+                          {new Date(org.createdAt).toLocaleDateString()}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            disabled={updatingId === org.id}
+                            onClick={() => void handleStatusToggle(org)}
+                            className={`rounded-lg px-3 py-1 text-xs font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60 ${
+                              org.status === "active"
+                                ? "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                                : "border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                            }`}
+                          >
+                            {updatingId === org.id
+                              ? "Updating..."
+                              : org.status === "active"
+                                ? "Suspend"
+                                : "Activate"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="px-4 pb-3">
+                <PaginationControls
+                  page={page}
+                  hasNext={hasNextPage}
+                  loading={loading}
+                  onPageChange={setPage}
+                  ariaLabel="Platform organizations pagination"
+                />
+              </div>
             </div>
           )}
         </div>

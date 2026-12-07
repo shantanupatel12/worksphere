@@ -62,6 +62,16 @@ export function extractVersionConflict(
   return { isConflict: false };
 }
 
+export function formatApiErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.code === "LAST_OWNER_REQUIRED") {
+      return "An organization must keep at least one owner.";
+    }
+    return err.message;
+  }
+  return fallback;
+}
+
 export function getApiBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
   const base = configured && configured.length > 0 ? configured : "http://localhost:4000";
@@ -223,17 +233,51 @@ export const organizationsApi = {
       body: input,
     });
   },
-  listActivity(orgId: string, limit = 15) {
-    return apiRequest<{ activityLogs: ActivityLog[] }>(
-      `/api/v1/organizations/${orgId}/activity?limit=${limit}&offset=0`
+  updateMemberRole(orgId: string, memberId: string, role: OrgRole) {
+    return apiRequest<{ member: Member }>(
+      `/api/v1/organizations/${orgId}/members/${memberId}`,
+      {
+        method: "PATCH",
+        body: { role },
+      }
     );
+  },
+  removeMember(orgId: string, memberId: string) {
+    return apiRequest<{ message: string }>(
+      `/api/v1/organizations/${orgId}/members/${memberId}`,
+      {
+        method: "DELETE",
+      }
+    );
+  },
+  listActivity(orgId: string, limit = 15, offset = 0) {
+    return apiRequest<{
+      activityLogs: ActivityLog[];
+      pagination?: { limit: number; offset: number };
+    }>(`/api/v1/organizations/${orgId}/activity?limit=${limit}&offset=${offset}`);
   },
 };
 
 export const projectsApi = {
-  list(orgId: string, status?: ProjectStatus) {
-    const query = status ? `?status=${encodeURIComponent(status)}&limit=50` : "?limit=50";
-    return apiRequest<{ projects: Project[] }>(`/api/v1/organizations/${orgId}/projects${query}`);
+  list(
+    orgId: string,
+    options?: ProjectStatus | { status?: ProjectStatus; limit?: number; offset?: number }
+  ) {
+    const normalized =
+      typeof options === "string"
+        ? { status: options }
+        : (options ?? {});
+    const params = new URLSearchParams({
+      limit: String(normalized.limit ?? 50),
+      offset: String(normalized.offset ?? 0),
+    });
+    if (normalized.status) {
+      params.set("status", normalized.status);
+    }
+    return apiRequest<{
+      projects: Project[];
+      pagination?: { limit: number; offset: number };
+    }>(`/api/v1/organizations/${orgId}/projects?${params.toString()}`);
   },
   create(orgId: string, input: { name: string; description: string }) {
     return apiRequest<{ project: Project }>(`/api/v1/organizations/${orgId}/projects`, {
@@ -259,15 +303,25 @@ export const projectsApi = {
 export const tasksApi = {
   list(
     orgId: string,
-    filters: { projectId?: string; status?: TaskStatus; priority?: TaskPriority } = {}
+    filters: {
+      projectId?: string;
+      status?: TaskStatus;
+      priority?: TaskPriority;
+      limit?: number;
+      offset?: number;
+    } = {}
   ) {
-    const params = new URLSearchParams({ limit: "50", offset: "0" });
+    const params = new URLSearchParams({
+      limit: String(filters.limit ?? 50),
+      offset: String(filters.offset ?? 0),
+    });
     if (filters.projectId) params.set("projectId", filters.projectId);
     if (filters.status) params.set("status", filters.status);
     if (filters.priority) params.set("priority", filters.priority);
-    return apiRequest<{ tasks: Task[] }>(
-      `/api/v1/organizations/${orgId}/tasks?${params.toString()}`
-    );
+    return apiRequest<{
+      tasks: Task[];
+      pagination?: { limit: number; offset: number };
+    }>(`/api/v1/organizations/${orgId}/tasks?${params.toString()}`);
   },
   getOne(orgId: string, taskId: string) {
     return apiRequest<{ task: Task }>(`/api/v1/organizations/${orgId}/tasks/${taskId}`);
@@ -281,6 +335,7 @@ export const tasksApi = {
       status: TaskStatus;
       priority: TaskPriority;
       assignedTo?: string | null;
+      dueDate?: string | null;
     }
   ) {
     return apiRequest<{ task: Task }>(`/api/v1/organizations/${orgId}/tasks`, {
@@ -298,6 +353,7 @@ export const tasksApi = {
       status?: TaskStatus;
       priority?: TaskPriority;
       assignedTo?: string | null;
+      dueDate?: string | null;
     }
   ) {
     return apiRequest<{ task: Task }>(`/api/v1/organizations/${orgId}/tasks/${taskId}`, {
@@ -308,10 +364,11 @@ export const tasksApi = {
 };
 
 export const notificationsApi = {
-  list(orgId: string, limit = 15) {
-    return apiRequest<{ notifications: NotificationItem[] }>(
-      `/api/v1/organizations/${orgId}/notifications?limit=${limit}&offset=0`
-    );
+  list(orgId: string, limit = 15, offset = 0) {
+    return apiRequest<{
+      notifications: NotificationItem[];
+      pagination?: { limit: number; offset: number };
+    }>(`/api/v1/organizations/${orgId}/notifications?limit=${limit}&offset=${offset}`);
   },
   processJobs(orgId: string, limit = 25) {
     return apiRequest<{ result: WorkerProcessResult }>(
@@ -325,10 +382,11 @@ export const notificationsApi = {
 };
 
 export const platformApi = {
-  listOrganizations(limit = 50) {
-    return apiRequest<{ organizations: PlatformOrganizationSummary[] }>(
-      `/api/v1/platform/organizations?limit=${limit}&offset=0`
-    );
+  listOrganizations(limit = 50, offset = 0) {
+    return apiRequest<{
+      organizations: PlatformOrganizationSummary[];
+      pagination?: { limit: number; offset: number };
+    }>(`/api/v1/platform/organizations?limit=${limit}&offset=${offset}`);
   },
   updateOrganizationStatus(orgId: string, status: OrgStatus) {
     return apiRequest<{ organization: Organization }>(

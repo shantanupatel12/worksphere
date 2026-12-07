@@ -45,4 +45,33 @@ export const createTaskFormSchema = z.object({
   status: z.enum(["todo", "in_progress", "in_review", "done"]).default("todo"),
   priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
   assignedTo: z.string().uuid().nullable().optional(),
+  dueDate: z.string().datetime({ offset: true }).nullable().optional(),
 });
+
+/** Converts a YYYY-MM-DD date input value to an end-of-day UTC ISO string, or null when cleared. */
+export function toUtcDueDateIso(dateValue: string): string | null {
+  const trimmed = dateValue.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new Error("Due date must use YYYY-MM-DD format");
+  }
+  const parsed = new Date(`${trimmed}T23:59:59.000Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error("Invalid due date");
+  }
+  return parsed.toISOString();
+}
+
+/** Extracts YYYY-MM-DD for an HTML date input from an ISO timestamp string. */
+export function toDateInputValue(isoTimestamp: string | null | undefined): string {
+  if (!isoTimestamp) {
+    return "";
+  }
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoTimestamp.slice(0, 10);
+  }
+  return parsed.toISOString().slice(0, 10);
+}

@@ -16,9 +16,13 @@ import {
   computeWorkspaceMetrics,
   isTaskOverdue,
 } from "@/components/DashboardVisuals";
+import {
+  PaginationControls,
+  slicePaginatedItems,
+} from "@/components/PaginationControls";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import {
-  ApiError,
+  formatApiErrorMessage,
   notificationsApi,
   organizationsApi,
   projectsApi,
@@ -122,13 +126,29 @@ function AuditIcon() {
   );
 }
 
+const DASHBOARD_FEED_PAGE_SIZE = 5;
+
 export default function DashboardPage() {
   const { user, activeOrg, setActiveOrgId, refreshOrganizations } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifHasNext, setNotifHasNext] = useState(false);
+  const [notifPageState, setNotifPageState] = useState<{ orgId: string; page: number }>({
+    orgId: "",
+    page: 1,
+  });
+  const [loadingNotifs, setLoadingNotifs] = useState(false);
+
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [activityHasNext, setActivityHasNext] = useState(false);
+  const [activityPageState, setActivityPageState] = useState<{ orgId: string; page: number }>({
+    orgId: "",
+    page: 1,
+  });
+  const [loadingActivity, setLoadingActivity] = useState(false);
+
   const [loadingData, setLoadingData] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -138,41 +158,113 @@ export default function DashboardPage() {
   const [orgSlug, setOrgSlug] = useState("");
   const [creatingOrg, setCreatingOrg] = useState(false);
 
-  // Add member form (owner only)
+  // Member management state (owner only)
   const [memberEmail, setMemberEmail] = useState("");
   const [memberRole, setMemberRole] = useState<OrgRole>("member");
   const [addingMember, setAddingMember] = useState(false);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState<string | null>(null);
   const [processingJobs, setProcessingJobs] = useState(false);
+
+  const notifPage =
+    activeOrg && notifPageState.orgId === activeOrg.id ? notifPageState.page : 1;
+  const activityPage =
+    activeOrg && activityPageState.orgId === activeOrg.id ? activityPageState.page : 1;
+
+  const setNotifPage = useCallback(
+    (nextPage: number) => {
+      if (!activeOrg) return;
+      setNotifPageState({ orgId: activeOrg.id, page: nextPage });
+    },
+    [activeOrg]
+  );
+
+  const setActivityPage = useCallback(
+    (nextPage: number) => {
+      if (!activeOrg) return;
+      setActivityPageState({ orgId: activeOrg.id, page: nextPage });
+    },
+    [activeOrg]
+  );
+
+  useEffect(() => {
+    setConfirmRemoveMemberId(null);
+  }, [activeOrg?.id]);
 
   const loadWorkspaceData = useCallback(async () => {
     if (!activeOrg) return;
     setLoadingData(true);
     setError(null);
     try {
-      const [projRes, taskRes, memRes, notifRes, actRes] = await Promise.all([
+      const [projRes, taskRes, memRes] = await Promise.all([
         projectsApi.list(activeOrg.id),
         tasksApi.list(activeOrg.id),
         organizationsApi.listMembers(activeOrg.id),
-        notificationsApi.list(activeOrg.id),
-        canViewActivityLogs(activeOrg.role)
-          ? organizationsApi.listActivity(activeOrg.id)
-          : Promise.resolve({ activityLogs: [] }),
       ]);
       setProjects(projRes.projects);
       setTasks(taskRes.tasks);
       setMembers(memRes.members);
-      setNotifications(notifRes.notifications);
-      setActivityLogs(actRes.activityLogs);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load dashboard data");
+      setError(formatApiErrorMessage(err, "Failed to load dashboard data"));
     } finally {
       setLoadingData(false);
     }
   }, [activeOrg]);
 
+  const loadNotifications = useCallback(async () => {
+    if (!activeOrg) return;
+    setLoadingNotifs(true);
+    try {
+      const notifRes = await notificationsApi.list(
+        activeOrg.id,
+        DASHBOARD_FEED_PAGE_SIZE + 1,
+        (notifPage - 1) * DASHBOARD_FEED_PAGE_SIZE
+      );
+      const sliced = slicePaginatedItems(notifRes.notifications, DASHBOARD_FEED_PAGE_SIZE);
+      setNotifications(sliced.pageItems);
+      setNotifHasNext(sliced.hasNext);
+    } catch (err) {
+      setError(formatApiErrorMessage(err, "Failed to load notifications"));
+    } finally {
+      setLoadingNotifs(false);
+    }
+  }, [activeOrg, notifPage]);
+
+  const loadActivity = useCallback(async () => {
+    if (!activeOrg) return;
+    if (!canViewActivityLogs(activeOrg.role)) {
+      setActivityLogs([]);
+      setActivityHasNext(false);
+      return;
+    }
+    setLoadingActivity(true);
+    try {
+      const actRes = await organizationsApi.listActivity(
+        activeOrg.id,
+        DASHBOARD_FEED_PAGE_SIZE + 1,
+        (activityPage - 1) * DASHBOARD_FEED_PAGE_SIZE
+      );
+      const sliced = slicePaginatedItems(actRes.activityLogs, DASHBOARD_FEED_PAGE_SIZE);
+      setActivityLogs(sliced.pageItems);
+      setActivityHasNext(sliced.hasNext);
+    } catch (err) {
+      setError(formatApiErrorMessage(err, "Failed to load activity logs"));
+    } finally {
+      setLoadingActivity(false);
+    }
+  }, [activeOrg, activityPage]);
+
   useEffect(() => {
     void loadWorkspaceData();
   }, [loadWorkspaceData]);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  useEffect(() => {
+    void loadActivity();
+  }, [loadActivity]);
 
   const metrics = useMemo(
     () => computeWorkspaceMetrics(projects, tasks, user?.id),
@@ -199,7 +291,7 @@ export default function DashboardPage() {
       setOrgSlug("");
       setStatusMessage(`Created organization "${res.organization.name}".`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create organization");
+      setError(formatApiErrorMessage(err, "Failed to create organization"));
     } finally {
       setCreatingOrg(false);
     }
@@ -223,11 +315,52 @@ export default function DashboardPage() {
       setMemberEmail("");
       setMemberRole("member");
       setStatusMessage("Member added to organization.");
-      await loadWorkspaceData();
+      await Promise.all([loadWorkspaceData(), loadActivity()]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to add member");
+      setError(formatApiErrorMessage(err, "Failed to add member"));
     } finally {
       setAddingMember(false);
+    }
+  }
+
+  async function handleChangeMemberRole(member: Member, nextRole: OrgRole) {
+    if (!activeOrg || member.role === nextRole) return;
+    setBusyMemberId(member.id);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      await organizationsApi.updateMemberRole(activeOrg.id, member.id, nextRole);
+      setStatusMessage(`Updated ${member.fullName}'s role to ${nextRole}.`);
+      if (member.userId === user?.id) {
+        await refreshOrganizations();
+      } else {
+        await Promise.all([loadWorkspaceData(), loadActivity()]);
+      }
+    } catch (err) {
+      setError(formatApiErrorMessage(err, "Failed to update member role"));
+    } finally {
+      setBusyMemberId(null);
+    }
+  }
+
+  async function handleRemoveMember(member: Member) {
+    if (!activeOrg) return;
+    setBusyMemberId(member.id);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const res = await organizationsApi.removeMember(activeOrg.id, member.id);
+      setConfirmRemoveMemberId(null);
+      setStatusMessage(res.message);
+      if (member.userId === user?.id) {
+        await refreshOrganizations();
+      } else {
+        await Promise.all([loadWorkspaceData(), loadActivity()]);
+      }
+    } catch (err) {
+      setError(formatApiErrorMessage(err, "Failed to remove member"));
+    } finally {
+      setBusyMemberId(null);
     }
   }
 
@@ -241,9 +374,9 @@ export default function DashboardPage() {
       setStatusMessage(
         `Processed jobs: claimed ${res.result.claimed}, completed ${res.result.completed}, notifications created ${res.result.notificationsCreated}.`
       );
-      await loadWorkspaceData();
+      await Promise.all([loadNotifications(), loadActivity()]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to process notification jobs");
+      setError(formatApiErrorMessage(err, "Failed to process notification jobs"));
     } finally {
       setProcessingJobs(false);
     }
@@ -275,25 +408,45 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {loadingData ? (
+        {loadingNotifs ? (
           <div className="mt-4">
             <CardSkeleton rows={3} />
           </div>
         ) : notifications.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-sm text-slate-500">
-            No notifications delivered yet.
+          <div className="mt-4 space-y-3">
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-sm text-slate-500">
+              {notifPage > 1 ? "No notifications on this page." : "No notifications delivered yet."}
+            </div>
+            {(notifPage > 1 || notifHasNext) && (
+              <PaginationControls
+                page={notifPage}
+                hasNext={notifHasNext}
+                loading={loadingNotifs}
+                onPageChange={setNotifPage}
+                ariaLabel="Notifications pagination"
+              />
+            )}
           </div>
         ) : (
-          <ul className="mt-4 divide-y divide-slate-100 text-sm">
-            {notifications.map((item) => (
-              <li key={item.id} className="py-2.5">
-                <p className="font-medium text-slate-800">{item.message}</p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {new Date(item.createdAt).toLocaleString()}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-4 space-y-3">
+            <ul className="divide-y divide-slate-100 text-sm">
+              {notifications.map((item) => (
+                <li key={item.id} className="py-2.5">
+                  <p className="font-medium text-slate-800">{item.message}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {new Date(item.createdAt).toLocaleString()}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <PaginationControls
+              page={notifPage}
+              hasNext={notifHasNext}
+              loading={loadingNotifs}
+              onPageChange={setNotifPage}
+              ariaLabel="Notifications pagination"
+            />
+          </div>
         )}
       </section>
     );
@@ -309,7 +462,7 @@ export default function DashboardPage() {
             <p className="text-xs text-slate-500">Tenant-scoped transactional audit trail</p>
           </div>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-            {activityLogs.length} events
+            Page {activityPage}
           </span>
         </div>
 
@@ -317,30 +470,50 @@ export default function DashboardPage() {
           <p className="mt-4 text-sm text-slate-500">
             Activity logs are visible to owner, project_manager, and auditor roles.
           </p>
-        ) : loadingData ? (
+        ) : loadingActivity ? (
           <div className="mt-4">
             <CardSkeleton rows={4} />
           </div>
         ) : activityLogs.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-sm text-slate-500">
-            No activity recorded yet.
+          <div className="mt-4 space-y-3">
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-sm text-slate-500">
+              {activityPage > 1 ? "No activity events on this page." : "No activity recorded yet."}
+            </div>
+            {(activityPage > 1 || activityHasNext) && (
+              <PaginationControls
+                page={activityPage}
+                hasNext={activityHasNext}
+                loading={loadingActivity}
+                onPageChange={setActivityPage}
+                ariaLabel="Activity pagination"
+              />
+            )}
           </div>
         ) : (
-          <ul className="mt-4 divide-y divide-slate-100 text-sm">
-            {activityLogs.map((log) => (
-              <li key={log.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div>
-                  <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-700">
-                    {log.action}
+          <div className="mt-4 space-y-3">
+            <ul className="divide-y divide-slate-100 text-sm">
+              {activityLogs.map((log) => (
+                <li key={log.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div>
+                    <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-700">
+                      {log.action}
+                    </span>
+                    <span className="ml-2 text-xs text-slate-500">({log.entityType})</span>
+                  </div>
+                  <span className="shrink-0 text-xs text-slate-400">
+                    {new Date(log.createdAt).toLocaleString()}
                   </span>
-                  <span className="ml-2 text-xs text-slate-500">({log.entityType})</span>
-                </div>
-                <span className="shrink-0 text-xs text-slate-400">
-                  {new Date(log.createdAt).toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+            <PaginationControls
+              page={activityPage}
+              hasNext={activityHasNext}
+              loading={loadingActivity}
+              onPageChange={setActivityPage}
+              ariaLabel="Activity pagination"
+            />
+          </div>
         )}
       </section>
     );
@@ -414,17 +587,74 @@ export default function DashboardPage() {
           </div>
         ) : (
           <ul className="mt-4 divide-y divide-slate-100 text-sm">
-            {members.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-slate-900">{m.fullName}</p>
-                  <p className="truncate text-xs text-slate-500">{m.email}</p>
-                </div>
-                <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-inset ring-slate-200">
-                  {m.role}
-                </span>
-              </li>
-            ))}
+            {members.map((m) => {
+              const canControlRow = allowAddMember && activeOrg && canManageOrgAndMembers(activeOrg.role);
+              const isConfirming = confirmRemoveMemberId === m.id;
+              const isBusy = busyMemberId === m.id;
+              return (
+                <li
+                  key={m.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-slate-900">{m.fullName}</p>
+                    <p className="truncate text-xs text-slate-500">{m.email}</p>
+                  </div>
+                  {canControlRow ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={`Role for ${m.fullName}`}
+                        value={m.role}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          void handleChangeMemberRole(m, e.target.value as OrgRole)
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:opacity-60"
+                      >
+                        <option value="owner">owner</option>
+                        <option value="project_manager">project_manager</option>
+                        <option value="member">member</option>
+                        <option value="auditor">auditor</option>
+                      </select>
+
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleRemoveMember(m)}
+                            className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors duration-150 hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60"
+                          >
+                            {isBusy ? "Removing..." : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmRemoveMemberId(null)}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmRemoveMemberId(m.id)}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 transition-colors duration-150 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-inset ring-slate-200">
+                      {m.role}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
 

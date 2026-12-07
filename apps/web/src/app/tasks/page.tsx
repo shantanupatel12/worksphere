@@ -8,7 +8,12 @@ import {
   CardSkeleton,
   TaskPriorityBadge,
   TaskStatusBadge,
+  isTaskOverdue,
 } from "@/components/DashboardVisuals";
+import {
+  PaginationControls,
+  slicePaginatedItems,
+} from "@/components/PaginationControls";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import {
   ApiError,
@@ -18,7 +23,11 @@ import {
   tasksApi,
 } from "@/lib/api";
 import { canCreateOrAssignTasks, canEditTaskFields } from "@/lib/permissions";
-import { createTaskFormSchema } from "@/lib/validation";
+import {
+  createTaskFormSchema,
+  toDateInputValue,
+  toUtcDueDateIso,
+} from "@/lib/validation";
 import type {
   Member,
   Project,
@@ -27,18 +36,34 @@ import type {
   TaskStatus,
 } from "@/types/api";
 
+const TASKS_PAGE_SIZE = 10;
+
 export default function TasksPage() {
   const { activeOrg } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [hasNextPage, setHasNextPage] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Filters
+  // Filters & pagination
   const [filterProjectId, setFilterProjectId] = useState("");
   const [filterStatus, setFilterStatus] = useState<TaskStatus | "">("");
   const [filterPriority, setFilterPriority] = useState<TaskPriority | "">("");
+  const filterKey = `${activeOrg?.id ?? ""}|${filterProjectId}|${filterStatus}|${filterPriority}`;
+  const [pageState, setPageState] = useState<{ key: string; page: number }>({
+    key: "",
+    page: 1,
+  });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+
+  const setPage = useCallback(
+    (nextPage: number) => {
+      setPageState({ key: filterKey, page: nextPage });
+    },
+    [filterKey]
+  );
 
   // Create form
   const [newProjectId, setNewProjectId] = useState("");
@@ -46,6 +71,7 @@ export default function TasksPage() {
   const [newDescription, setNewDescription] = useState("");
   const [newPriority, setNewPriority] = useState<TaskPriority>("medium");
   const [newAssignedTo, setNewAssignedTo] = useState("");
+  const [newDueDate, setNewDueDate] = useState("");
   const [creating, setCreating] = useState(false);
 
   // Edit + 409 VERSION_CONFLICT recovery state
@@ -55,6 +81,7 @@ export default function TasksPage() {
   const [editStatus, setEditStatus] = useState<TaskStatus>("todo");
   const [editPriority, setEditPriority] = useState<TaskPriority>("medium");
   const [editAssignedTo, setEditAssignedTo] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [reloadingConflict, setReloadingConflict] = useState(false);
   const [conflictInfo, setConflictInfo] = useState<{
@@ -78,20 +105,26 @@ export default function TasksPage() {
           projectId: filterProjectId || undefined,
           status: filterStatus || undefined,
           priority: filterPriority || undefined,
+          limit: TASKS_PAGE_SIZE + 1,
+          offset: (page - 1) * TASKS_PAGE_SIZE,
         }),
       ]);
+      const sliced = slicePaginatedItems(taskRes.tasks, TASKS_PAGE_SIZE);
       setProjects(projRes.projects);
       setMembers(memRes.members);
-      setTasks(taskRes.tasks);
-      if (!newProjectId && projRes.projects[0]) {
-        setNewProjectId(projRes.projects[0].id);
-      }
+      setTasks(sliced.pageItems);
+      setHasNextPage(sliced.hasNext);
+      setNewProjectId((prev) =>
+        prev && projRes.projects.some((p) => p.id === prev)
+          ? prev
+          : (projRes.projects[0]?.id ?? "")
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load tasks");
     } finally {
       setLoading(false);
     }
-  }, [activeOrg, filterProjectId, filterStatus, filterPriority, newProjectId]);
+  }, [activeOrg, filterProjectId, filterStatus, filterPriority, page]);
 
   useEffect(() => {
     void loadTasksData();
@@ -104,6 +137,7 @@ export default function TasksPage() {
     setEditStatus(task.status);
     setEditPriority(task.priority);
     setEditAssignedTo(task.assignedTo ?? "");
+    setEditDueDate(toDateInputValue(task.dueDate));
     setConflictInfo(null);
     setError(null);
   }
@@ -113,6 +147,14 @@ export default function TasksPage() {
     if (!activeOrg) return;
     setError(null);
 
+    let dueDateIso: string | null = null;
+    try {
+      dueDateIso = toUtcDueDateIso(newDueDate);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid due date");
+      return;
+    }
+
     const parsed = createTaskFormSchema.safeParse({
       projectId: newProjectId,
       title: newTitle,
@@ -120,6 +162,7 @@ export default function TasksPage() {
       status: "todo",
       priority: newPriority,
       assignedTo: newAssignedTo ? newAssignedTo : null,
+      dueDate: dueDateIso,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Invalid task data");
@@ -133,7 +176,12 @@ export default function TasksPage() {
       setNewDescription("");
       setNewPriority("medium");
       setNewAssignedTo("");
-      await loadTasksData();
+      setNewDueDate("");
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        await loadTasksData();
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to create task");
     } finally {
@@ -144,10 +192,18 @@ export default function TasksPage() {
   async function handleSaveTask(e: React.FormEvent) {
     e.preventDefault();
     if (!activeOrg || !editingTask) return;
-    setSaving(true);
     setError(null);
     setConflictInfo(null);
 
+    let dueDateIso: string | null = null;
+    try {
+      dueDateIso = toUtcDueDateIso(editDueDate);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid due date");
+      return;
+    }
+
+    setSaving(true);
     try {
       const payload: Parameters<typeof tasksApi.update>[2] = {
         version: editingTask.version,
@@ -155,6 +211,7 @@ export default function TasksPage() {
         description: editDescription,
         status: editStatus,
         priority: editPriority,
+        dueDate: dueDateIso,
       };
       if (canCreateAssign) {
         payload.assignedTo = editAssignedTo ? editAssignedTo : null;
@@ -193,6 +250,7 @@ export default function TasksPage() {
       setEditStatus(latest.status);
       setEditPriority(latest.priority);
       setEditAssignedTo(latest.assignedTo ?? "");
+      setEditDueDate(toDateInputValue(latest.dueDate));
       setConflictInfo(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to reload latest task");
@@ -312,10 +370,17 @@ export default function TasksPage() {
                           </option>
                         ))}
                       </select>
+                      <input
+                        type="date"
+                        aria-label="Due date"
+                        value={newDueDate}
+                        onChange={(e) => setNewDueDate(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                      />
                       <button
                         type="submit"
                         disabled={creating}
-                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-indigo-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60"
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-indigo-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60 sm:col-span-2 lg:col-span-3"
                       >
                         {creating ? "Creating..." : "Create task"}
                       </button>
@@ -430,7 +495,7 @@ export default function TasksPage() {
                     </div>
 
                     {canCreateAssign && (
-                      <div className="sm:col-span-2">
+                      <div>
                         <label className="block text-xs font-medium text-slate-700">
                           Assignee
                         </label>
@@ -449,6 +514,30 @@ export default function TasksPage() {
                         </select>
                       </div>
                     )}
+
+                    <div className={canCreateAssign ? "" : "sm:col-span-2"}>
+                      <label className="block text-xs font-medium text-slate-700">
+                        Due date
+                      </label>
+                      <div className="mt-1 flex items-center gap-2">
+                        <input
+                          type="date"
+                          aria-label="Due date"
+                          value={editDueDate}
+                          onChange={(e) => setEditDueDate(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                        {editDueDate && (
+                          <button
+                            type="button"
+                            onClick={() => setEditDueDate("")}
+                            className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
                     <div className="flex gap-2 sm:col-span-2">
                       <button
@@ -507,67 +596,106 @@ export default function TasksPage() {
                 {loading ? (
                   <CardSkeleton rows={4} />
                 ) : tasks.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-600">
-                    No tasks match these filters.
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-600">
+                      {page > 1 ? "No tasks on this page." : "No tasks match these filters."}
+                    </div>
+                    {(page > 1 || hasNextPage) && (
+                      <PaginationControls
+                        page={page}
+                        hasNext={hasNextPage}
+                        loading={loading}
+                        onPageChange={setPage}
+                        ariaLabel="Tasks pagination"
+                      />
+                    )}
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                      <thead className="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                        <tr>
-                          <th className="px-3 py-2.5">Task</th>
-                          <th className="px-3 py-2.5">Project</th>
-                          <th className="px-3 py-2.5">Status</th>
-                          <th className="px-3 py-2.5">Priority</th>
-                          <th className="px-3 py-2.5">Assignee</th>
-                          <th className="px-3 py-2.5">Version</th>
-                          {canEdit && <th className="px-3 py-2.5 text-right">Action</th>}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {tasks.map((task) => (
-                          <tr
-                            key={task.id}
-                            className="transition-colors duration-150 hover:bg-slate-50/80"
-                          >
-                            <td className="px-3 py-3">
-                              <p className="font-medium text-slate-900">{task.title}</p>
-                              {task.description && (
-                                <p className="text-xs text-slate-500">{task.description}</p>
-                              )}
-                            </td>
-                            <td className="px-3 py-3 text-xs text-slate-600">
-                              {projectNames.get(task.projectId) ?? task.projectId}
-                            </td>
-                            <td className="px-3 py-3">
-                              <TaskStatusBadge status={task.status} />
-                            </td>
-                            <td className="px-3 py-3">
-                              <TaskPriorityBadge priority={task.priority} />
-                            </td>
-                            <td className="px-3 py-3 text-xs text-slate-600">
-                              {task.assignedTo
-                                ? (memberEmails.get(task.assignedTo) ?? task.assignedTo)
-                                : "Unassigned"}
-                            </td>
-                            <td className="px-3 py-3 font-mono text-xs font-semibold text-slate-700">
-                              v{task.version}
-                            </td>
-                            {canEdit && (
-                              <td className="px-3 py-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditor(task)}
-                                  className="rounded-md px-2.5 py-1 text-xs font-semibold text-indigo-600 transition-colors duration-150 hover:bg-indigo-50 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                >
-                                  Edit
-                                </button>
-                              </td>
-                            )}
+                  <div className="space-y-4">
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                        <thead className="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2.5">Task</th>
+                            <th className="px-3 py-2.5">Project</th>
+                            <th className="px-3 py-2.5">Status</th>
+                            <th className="px-3 py-2.5">Priority</th>
+                            <th className="px-3 py-2.5">Assignee</th>
+                            <th className="px-3 py-2.5">Due</th>
+                            <th className="px-3 py-2.5">Version</th>
+                            {canEdit && <th className="px-3 py-2.5 text-right">Action</th>}
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {tasks.map((task) => {
+                            const overdue = isTaskOverdue(task);
+                            return (
+                              <tr
+                                key={task.id}
+                                className="transition-colors duration-150 hover:bg-slate-50/80"
+                              >
+                                <td className="px-3 py-3">
+                                  <p className="font-medium text-slate-900">{task.title}</p>
+                                  {task.description && (
+                                    <p className="text-xs text-slate-500">{task.description}</p>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3 text-xs text-slate-600">
+                                  {projectNames.get(task.projectId) ?? task.projectId}
+                                </td>
+                                <td className="px-3 py-3">
+                                  <TaskStatusBadge status={task.status} />
+                                </td>
+                                <td className="px-3 py-3">
+                                  <TaskPriorityBadge priority={task.priority} />
+                                </td>
+                                <td className="px-3 py-3 text-xs text-slate-600">
+                                  {task.assignedTo
+                                    ? (memberEmails.get(task.assignedTo) ?? task.assignedTo)
+                                    : "Unassigned"}
+                                </td>
+                                <td className="px-3 py-3 text-xs">
+                                  {task.dueDate ? (
+                                    overdue ? (
+                                      <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+                                        {new Date(task.dueDate).toLocaleDateString()} · Overdue
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-600">
+                                        {new Date(task.dueDate).toLocaleDateString()}
+                                      </span>
+                                    )
+                                  ) : (
+                                    <span className="text-slate-400">—</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3 font-mono text-xs font-semibold text-slate-700">
+                                  v{task.version}
+                                </td>
+                                {canEdit && (
+                                  <td className="px-3 py-3 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditor(task)}
+                                      className="rounded-md px-2.5 py-1 text-xs font-semibold text-indigo-600 transition-colors duration-150 hover:bg-indigo-50 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                    >
+                                      Edit
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <PaginationControls
+                      page={page}
+                      hasNext={hasNextPage}
+                      loading={loading}
+                      onPageChange={setPage}
+                      ariaLabel="Tasks pagination"
+                    />
                   </div>
                 )}
               </section>

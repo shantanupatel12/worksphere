@@ -5,16 +5,37 @@ import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
 import { CardSkeleton, ProjectStatusBadge } from "@/components/DashboardVisuals";
+import {
+  PaginationControls,
+  slicePaginatedItems,
+} from "@/components/PaginationControls";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { ApiError, projectsApi } from "@/lib/api";
 import { canManageProjects } from "@/lib/permissions";
 import { createProjectFormSchema } from "@/lib/validation";
 import type { Project, ProjectStatus } from "@/types/api";
 
+const PROJECTS_PAGE_SIZE = 10;
+
 export default function ProjectsPage() {
   const { activeOrg } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [hasNextPage, setHasNextPage] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ProjectStatus | "">("");
+  const filterKey = `${activeOrg?.id ?? ""}|${statusFilter}`;
+  const [pageState, setPageState] = useState<{ key: string; page: number }>({
+    key: "",
+    page: 1,
+  });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+
+  const setPage = useCallback(
+    (nextPage: number) => {
+      setPageState({ key: filterKey, page: nextPage });
+    },
+    [filterKey]
+  );
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,17 +56,20 @@ export default function ProjectsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await projectsApi.list(
-        activeOrg.id,
-        statusFilter ? statusFilter : undefined
-      );
-      setProjects(res.projects);
+      const res = await projectsApi.list(activeOrg.id, {
+        status: statusFilter ? statusFilter : undefined,
+        limit: PROJECTS_PAGE_SIZE + 1,
+        offset: (page - 1) * PROJECTS_PAGE_SIZE,
+      });
+      const sliced = slicePaginatedItems(res.projects, PROJECTS_PAGE_SIZE);
+      setProjects(sliced.pageItems);
+      setHasNextPage(sliced.hasNext);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load projects");
     } finally {
       setLoading(false);
     }
-  }, [activeOrg, statusFilter]);
+  }, [activeOrg, statusFilter, page]);
 
   useEffect(() => {
     void loadProjects();
@@ -67,7 +91,11 @@ export default function ProjectsPage() {
       await projectsApi.create(activeOrg.id, parsed.data);
       setName("");
       setDescription("");
-      await loadProjects();
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        await loadProjects();
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to create project");
     } finally {
@@ -192,85 +220,107 @@ export default function ProjectsPage() {
                   <CardSkeleton rows={4} />
                 </div>
               ) : projects.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-                  No projects found for this filter.
+                <div className="space-y-4 rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+                  <p>
+                    {page > 1 ? "No projects on this page." : "No projects found for this filter."}
+                  </p>
+                  {(page > 1 || hasNextPage) && (
+                    <PaginationControls
+                      page={page}
+                      hasNext={hasNextPage}
+                      loading={loading}
+                      onPageChange={setPage}
+                      ariaLabel="Projects pagination"
+                    />
+                  )}
                 </div>
               ) : (
-                <div className="grid gap-4 md:grid-cols-2">
-                  {projects.map((project) => (
-                    <div
-                      key={project.id}
-                      className="ws-card-lift rounded-xl border border-slate-200/90 bg-white p-5 shadow-sm hover:border-indigo-200 hover:shadow-md"
-                    >
-                      {editingId === project.id ? (
-                        <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3">
-                          <input
-                            type="text"
-                            required
-                            value={editName}
-                            onChange={(e) => setEditName(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                          />
-                          <input
-                            type="text"
-                            value={editDescription}
-                            onChange={(e) => setEditDescription(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                          />
-                          <select
-                            aria-label="Project status"
-                            value={editStatus}
-                            onChange={(e) => setEditStatus(e.target.value as ProjectStatus)}
-                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                          >
-                            <option value="active">active</option>
-                            <option value="completed">completed</option>
-                            <option value="archived">archived</option>
-                          </select>
-                          <div className="flex gap-2">
-                            <button
-                              type="submit"
-                              disabled={saving}
-                              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-indigo-700"
+                <div className="space-y-4">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {projects.map((project) => (
+                      <div
+                        key={project.id}
+                        className="ws-card-lift rounded-xl border border-slate-200/90 bg-white p-5 shadow-sm hover:border-indigo-200 hover:shadow-md"
+                      >
+                        {editingId === project.id ? (
+                          <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3">
+                            <input
+                              type="text"
+                              required
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                            />
+                            <input
+                              type="text"
+                              value={editDescription}
+                              onChange={(e) => setEditDescription(e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                            />
+                            <select
+                              aria-label="Project status"
+                              value={editStatus}
+                              onChange={(e) => setEditStatus(e.target.value as ProjectStatus)}
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                             >
-                              {saving ? "Saving..." : "Save"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingId(null)}
-                              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </form>
-                      ) : (
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <h3 className="font-semibold text-slate-900">{project.name}</h3>
-                            <p className="mt-1 text-sm text-slate-600">
-                              {project.description || "No description"}
-                            </p>
-                            <p className="mt-3 text-xs text-slate-400">
-                              Created {new Date(project.createdAt).toLocaleDateString()}
-                            </p>
-                          </div>
-                          <div className="flex shrink-0 flex-col items-end gap-2">
-                            <ProjectStatusBadge status={project.status} />
-                            {canManage && (
+                              <option value="active">active</option>
+                              <option value="completed">completed</option>
+                              <option value="archived">archived</option>
+                            </select>
+                            <div className="flex gap-2">
+                              <button
+                                type="submit"
+                                disabled={saving}
+                                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-indigo-700"
+                              >
+                                {saving ? "Saving..." : "Save"}
+                              </button>
                               <button
                                 type="button"
-                                onClick={() => startEdit(project)}
-                                className="rounded-md px-2 py-1 text-xs font-semibold text-indigo-600 transition-colors duration-150 hover:bg-indigo-50 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                onClick={() => setEditingId(null)}
+                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                               >
-                                Edit
+                                Cancel
                               </button>
-                            )}
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <h3 className="font-semibold text-slate-900">{project.name}</h3>
+                              <p className="mt-1 text-sm text-slate-600">
+                                {project.description || "No description"}
+                              </p>
+                              <p className="mt-3 text-xs text-slate-400">
+                                Created {new Date(project.createdAt).toLocaleDateString()}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-2">
+                              <ProjectStatusBadge status={project.status} />
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={() => startEdit(project)}
+                                  className="rounded-md px-2 py-1 text-xs font-semibold text-indigo-600 transition-colors duration-150 hover:bg-indigo-50 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                >
+                                  Edit
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded-xl border border-slate-200/90 bg-white px-5 pb-3 pt-1 shadow-sm">
+                    <PaginationControls
+                      page={page}
+                      hasNext={hasNextPage}
+                      loading={loading}
+                      onPageChange={setPage}
+                      ariaLabel="Projects pagination"
+                    />
+                  </div>
                 </div>
               )}
             </>
