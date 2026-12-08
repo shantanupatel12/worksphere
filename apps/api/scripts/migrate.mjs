@@ -24,6 +24,7 @@ const EXPECTED_TABLES = [
   "notification_jobs",
   "refresh_tokens",
   "notifications",
+  "task_comments",
 ];
 
 function getDatabaseUrl() {

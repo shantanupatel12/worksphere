@@ -14,6 +14,7 @@
     { "key": "memberId", "value": "" },
     { "key": "projectId", "value": "" },
     { "key": "taskId", "value": "" },
+    { "key": "commentId", "value": "" },
     { "key": "taskVersion", "value": "1" },
     { "key": "analyticsServiceKey", "value": "" }
   ],
@@ -294,6 +295,52 @@
               "raw": "{\n  \"version\": {{taskVersion}},\n  \"status\": \"in_progress\",\n  \"dueDate\": \"2026-12-22T23:59:59.000Z\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "List Task Comments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/tasks/{{taskId}}/comments?limit=25&offset=0"
+          }
+        },
+        {
+          "name": "Create Task Comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Verified test run and database migration.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/tasks/{{taskId}}/comments"
+          }
+        },
+        {
+          "name": "Update Task Comment (Author Only)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Updated comment text.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/tasks/{{taskId}}/comments/{{commentId}}"
+          }
+        },
+        {
+          "name": "Delete Task Comment (Author Only)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/tasks/{{taskId}}/comments/{{commentId}}"
           }
         },
         {

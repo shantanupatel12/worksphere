@@ -446,6 +446,30 @@ describe("Frontend permissions, API client, 409 conflict extraction & validation
       "http://localhost:4000/api/v1/platform/organizations?limit=11&offset=10"
     );
 
+    await tasksApi.listComments("org-1", "task-1", 25, 0);
+    await tasksApi.createComment("org-1", "task-1", "Looks good");
+    await tasksApi.updateComment("org-1", "task-1", "c-1", "Edited");
+    await tasksApi.deleteComment("org-1", "task-1", "c-1");
+
+    expect(calls[9]?.url).toBe(
+      "http://localhost:4000/api/v1/organizations/org-1/tasks/task-1/comments?limit=25&offset=0"
+    );
+    expect(calls[10]).toEqual({
+      url: "http://localhost:4000/api/v1/organizations/org-1/tasks/task-1/comments",
+      method: "POST",
+      body: { body: "Looks good" },
+    });
+    expect(calls[11]).toEqual({
+      url: "http://localhost:4000/api/v1/organizations/org-1/tasks/task-1/comments/c-1",
+      method: "PATCH",
+      body: { body: "Edited" },
+    });
+    expect(calls[12]).toEqual({
+      url: "http://localhost:4000/api/v1/organizations/org-1/tasks/task-1/comments/c-1",
+      method: "DELETE",
+      body: undefined,
+    });
+
     try {
       await organizationsApi.removeMember("org-1", "m-last-owner");
       throw new Error("Expected LAST_OWNER_REQUIRED error");
