@@ -12,6 +12,7 @@ import type {
   ProjectStatus,
   RefreshResponse,
   Task,
+  TaskComment,
   TaskPriority,
   TaskStatus,
   User,
@@ -360,6 +361,38 @@ export const tasksApi = {
       method: "PATCH",
       body: input,
     });
+  },
+  listComments(orgId: string, taskId: string, limit = 50, offset = 0) {
+    return apiRequest<{
+      comments: TaskComment[];
+      pagination?: { limit: number; offset: number };
+    }>(`/api/v1/organizations/${orgId}/tasks/${taskId}/comments?limit=${limit}&offset=${offset}`);
+  },
+  createComment(orgId: string, taskId: string, body: string) {
+    return apiRequest<{ comment: TaskComment }>(
+      `/api/v1/organizations/${orgId}/tasks/${taskId}/comments`,
+      {
+        method: "POST",
+        body: { body },
+      }
+    );
+  },
+  updateComment(orgId: string, taskId: string, commentId: string, body: string) {
+    return apiRequest<{ comment: TaskComment }>(
+      `/api/v1/organizations/${orgId}/tasks/${taskId}/comments/${commentId}`,
+      {
+        method: "PATCH",
+        body: { body },
+      }
+    );
+  },
+  deleteComment(orgId: string, taskId: string, commentId: string) {
+    return apiRequest<{ message: string }>(
+      `/api/v1/organizations/${orgId}/tasks/${taskId}/comments/${commentId}`,
+      {
+        method: "DELETE",
+      }
+    );
   },
 };
 

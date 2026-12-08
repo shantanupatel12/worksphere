@@ -191,6 +191,99 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/organizations/{orgId}/tasks/{taskId}/comments": {
+      get: {
+        tags: ["Task Comments"],
+        summary: "List comments on a task (all org roles)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "taskId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+        ],
+        responses: {
+          "200": { description: "Paginated task comments" },
+          "403": { description: "Cross-tenant denied" },
+          "404": { description: "Task not found" },
+        },
+      },
+      post: {
+        tags: ["Task Comments"],
+        summary: "Add a comment to a task (owner, project_manager, or member)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "taskId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["body"],
+                properties: {
+                  body: { type: "string", minLength: 1, maxLength: 4000 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "201": { description: "Comment created" },
+          "400": { description: "Validation error" },
+          "403": { description: "Auditor or cross-tenant denied" },
+          "404": { description: "Task not found" },
+        },
+      },
+    },
+    "/api/v1/organizations/{orgId}/tasks/{taskId}/comments/{commentId}": {
+      patch: {
+        tags: ["Task Comments"],
+        summary: "Edit own comment on a task (author only)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "taskId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "commentId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["body"],
+                properties: {
+                  body: { type: "string", minLength: 1, maxLength: 4000 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Comment updated" },
+          "403": { description: "Only author can edit or auditor denied" },
+          "404": { description: "Task or comment not found" },
+        },
+      },
+      delete: {
+        tags: ["Task Comments"],
+        summary: "Delete own comment on a task (author only)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "taskId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "commentId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          "200": { description: "Comment deleted" },
+          "403": { description: "Only author can delete or auditor denied" },
+          "404": { description: "Task or comment not found" },
+        },
+      },
+    },
     "/api/v1/organizations/{orgId}/notifications": {
       get: {
         tags: ["Notifications"],

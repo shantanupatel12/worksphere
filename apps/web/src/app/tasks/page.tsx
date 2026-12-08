@@ -32,6 +32,7 @@ import type {
   Member,
   Project,
   Task,
+  TaskComment,
   TaskPriority,
   TaskStatus,
 } from "@/types/api";
@@ -39,7 +40,7 @@ import type {
 const TASKS_PAGE_SIZE = 10;
 
 export default function TasksPage() {
-  const { activeOrg } = useAuth();
+  const { user, activeOrg } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -89,6 +90,22 @@ export default function TasksPage() {
     currentVersion: number | null;
     message: string;
   } | null>(null);
+
+  // Comments panel state
+  const [commentTask, setCommentTask] = useState<Task | null>(null);
+  const [comments, setComments] = useState<TaskComment[]>([]);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [newCommentBody, setNewCommentBody] = useState("");
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editCommentBody, setEditCommentBody] = useState("");
+  const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCommentTask(null);
+    setComments([]);
+    setEditingCommentId(null);
+  }, [activeOrg?.id]);
 
   const canCreateAssign = canCreateOrAssignTasks(activeOrg?.role);
   const canEdit = canEditTaskFields(activeOrg?.role);
@@ -261,6 +278,81 @@ export default function TasksPage() {
 
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
   const memberEmails = new Map(members.map((m) => [m.userId, `${m.fullName} (${m.email})`]));
+
+  async function openComments(task: Task) {
+    if (!activeOrg) return;
+    setCommentTask(task);
+    setComments([]);
+    setEditingCommentId(null);
+    setNewCommentBody("");
+    setLoadingComments(true);
+    setError(null);
+    try {
+      const res = await tasksApi.listComments(activeOrg.id, task.id);
+      setComments(res.comments);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load comments");
+    } finally {
+      setLoadingComments(false);
+    }
+  }
+
+  async function handleCreateComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeOrg || !commentTask) return;
+    const trimmed = newCommentBody.trim();
+    if (!trimmed) return;
+    setSubmittingComment(true);
+    setError(null);
+    try {
+      const res = await tasksApi.createComment(activeOrg.id, commentTask.id, trimmed);
+      setComments((prev) => [...prev, res.comment]);
+      setNewCommentBody("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to add comment");
+    } finally {
+      setSubmittingComment(false);
+    }
+  }
+
+  async function handleSaveCommentEdit(commentId: string) {
+    if (!activeOrg || !commentTask) return;
+    const trimmed = editCommentBody.trim();
+    if (!trimmed) return;
+    setBusyCommentId(commentId);
+    setError(null);
+    try {
+      const res = await tasksApi.updateComment(
+        activeOrg.id,
+        commentTask.id,
+        commentId,
+        trimmed
+      );
+      setComments((prev) => prev.map((c) => (c.id === commentId ? res.comment : c)));
+      setEditingCommentId(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to update comment");
+    } finally {
+      setBusyCommentId(null);
+    }
+  }
+
+  async function handleDeleteComment(commentId: string) {
+    if (!activeOrg || !commentTask) return;
+    setBusyCommentId(commentId);
+    setError(null);
+    try {
+      await tasksApi.deleteComment(activeOrg.id, commentTask.id, commentId);
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      if (editingCommentId === commentId) {
+        setEditingCommentId(null);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to delete comment");
+    } finally {
+      setBusyCommentId(null);
+    }
+  }
 
   return (
     <ProtectedRoute>
@@ -623,7 +715,7 @@ export default function TasksPage() {
                             <th className="px-3 py-2.5">Assignee</th>
                             <th className="px-3 py-2.5">Due</th>
                             <th className="px-3 py-2.5">Version</th>
-                            {canEdit && <th className="px-3 py-2.5 text-right">Action</th>}
+                            <th className="px-3 py-2.5 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -672,17 +764,26 @@ export default function TasksPage() {
                                 <td className="px-3 py-3 font-mono text-xs font-semibold text-slate-700">
                                   v{task.version}
                                 </td>
-                                {canEdit && (
-                                  <td className="px-3 py-3 text-right">
+                                <td className="px-3 py-3 text-right">
+                                  <div className="inline-flex items-center gap-1.5">
                                     <button
                                       type="button"
-                                      onClick={() => openEditor(task)}
-                                      className="rounded-md px-2.5 py-1 text-xs font-semibold text-indigo-600 transition-colors duration-150 hover:bg-indigo-50 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                      onClick={() => void openComments(task)}
+                                      className="rounded-md px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                                     >
-                                      Edit
+                                      Comments
                                     </button>
-                                  </td>
-                                )}
+                                    {canEdit && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditor(task)}
+                                        className="rounded-md px-2.5 py-1 text-xs font-semibold text-indigo-600 transition-colors duration-150 hover:bg-indigo-50 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                      >
+                                        Edit
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
                               </tr>
                             );
                           })}
@@ -699,6 +800,153 @@ export default function TasksPage() {
                   </div>
                 )}
               </section>
+
+              {commentTask && (
+                <section
+                  aria-label="Task comments"
+                  className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-semibold text-slate-900">
+                        Comments — {commentTask.title}
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        {canEdit
+                          ? "Authors can edit or delete their own comments."
+                          : "Read-only auditor view."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCommentTask(null)}
+                      className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                    >
+                      Close comments
+                    </button>
+                  </div>
+
+                  {loadingComments ? (
+                    <div className="mt-4">
+                      <CardSkeleton rows={3} />
+                    </div>
+                  ) : comments.length === 0 ? (
+                    <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-sm text-slate-500">
+                      No comments on this task yet.
+                    </div>
+                  ) : (
+                    <ul className="mt-4 divide-y divide-slate-100 text-sm">
+                      {comments.map((comment) => {
+                        const isAuthor =
+                          canEdit &&
+                          Boolean(comment.authorUserId) &&
+                          comment.authorUserId === user?.id;
+                        const isEditing = editingCommentId === comment.id;
+                        const isBusy = busyCommentId === comment.id;
+
+                        return (
+                          <li key={comment.id} className="py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-xs text-slate-600">
+                                <span className="font-semibold text-slate-900">
+                                  {comment.authorFullName ?? "Removed user"}
+                                </span>
+                                {comment.authorEmail && (
+                                  <span className="ml-1.5 text-slate-400">
+                                    ({comment.authorEmail})
+                                  </span>
+                                )}
+                                <span className="ml-2 text-slate-400">
+                                  {new Date(comment.createdAt).toLocaleString()}
+                                </span>
+                              </div>
+                              {isAuthor && !isEditing && (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => {
+                                      setEditingCommentId(comment.id);
+                                      setEditCommentBody(comment.body);
+                                    }}
+                                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                                  >
+                                    Edit comment
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleDeleteComment(comment.id)}
+                                    className="text-xs font-semibold text-rose-600 hover:text-rose-800"
+                                  >
+                                    {isBusy ? "Deleting..." : "Delete comment"}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {isEditing ? (
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                <input
+                                  type="text"
+                                  aria-label="Edit comment body"
+                                  value={editCommentBody}
+                                  onChange={(e) => setEditCommentBody(e.target.value)}
+                                  className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleSaveCommentEdit(comment.id)}
+                                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                                >
+                                  Save comment
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setEditingCommentId(null)}
+                                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <p className="mt-1 whitespace-pre-wrap text-slate-800">
+                                {comment.body}
+                              </p>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+
+                  {canEdit && (
+                    <form
+                      onSubmit={(e) => void handleCreateComment(e)}
+                      className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4"
+                    >
+                      <input
+                        type="text"
+                        required
+                        aria-label="New comment"
+                        value={newCommentBody}
+                        onChange={(e) => setNewCommentBody(e.target.value)}
+                        placeholder="Write a comment..."
+                        className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                      />
+                      <button
+                        type="submit"
+                        disabled={submittingComment}
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-indigo-700 active:scale-[0.98] disabled:opacity-60"
+                      >
+                        {submittingComment ? "Posting..." : "Post comment"}
+                      </button>
+                    </form>
+                  )}
+                </section>
+              )}
             </>
           )}
         </div>

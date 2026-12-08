@@ -1,5 +1,11 @@
 import { Router } from "express";
 import {
+  createCommentHandler,
+  deleteCommentHandler,
+  listCommentsHandler,
+  updateCommentHandler,
+} from "../controllers/comment.controller.js";
+import {
   createTaskHandler,
   getTaskHandler,
   listTasksHandler,
@@ -36,4 +42,24 @@ taskRouter.patch(
   "/:orgId/tasks/:taskId",
   requireOrgMember(...TASK_UPDATE_ROLES),
   asyncHandler(updateTaskHandler)
+);
+taskRouter.get(
+  "/:orgId/tasks/:taskId/comments",
+  requireOrgMember(...ALL_ORG_ROLES),
+  asyncHandler(listCommentsHandler)
+);
+taskRouter.post(
+  "/:orgId/tasks/:taskId/comments",
+  requireOrgMember(...TASK_UPDATE_ROLES),
+  asyncHandler(createCommentHandler)
+);
+taskRouter.patch(
+  "/:orgId/tasks/:taskId/comments/:commentId",
+  requireOrgMember(...TASK_UPDATE_ROLES),
+  asyncHandler(updateCommentHandler)
+);
+taskRouter.delete(
+  "/:orgId/tasks/:taskId/comments/:commentId",
+  requireOrgMember(...TASK_UPDATE_ROLES),
+  asyncHandler(deleteCommentHandler)
 );

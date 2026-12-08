@@ -82,6 +82,18 @@ export interface Task {
   updatedAt: string;
 }
 
+export interface TaskComment {
+  id: string;
+  organizationId: string;
+  taskId: string;
+  authorUserId: string | null;
+  authorFullName: string | null;
+  authorEmail: string | null;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ActivityLog {
   id: string;
   organizationId: string;

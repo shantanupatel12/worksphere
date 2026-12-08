@@ -6,7 +6,8 @@ export type ActivityEntityType =
   | "membership"
   | "project"
   | "task"
-  | "notification_job";
+  | "notification_job"
+  | "comment";
 
 export interface ActivityLogRecord {
   id: string;
