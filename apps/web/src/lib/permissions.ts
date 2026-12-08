@@ -8,8 +8,8 @@ export type EffectiveViewRole =
   | "auditor";
 
 export interface SidebarNavItem {
-  href: "/platform" | "/dashboard" | "/projects" | "/tasks";
-  label: "Platform Admin" | "Dashboard" | "Projects" | "Tasks";
+  href: "/platform" | "/dashboard" | "/projects" | "/tasks" | "/analytics";
+  label: "Platform Admin" | "Dashboard" | "Projects" | "Tasks" | "Analytics";
   section: string;
   description: string;
   readOnly?: boolean;
@@ -73,6 +73,12 @@ export function getSidebarNavItems(input: {
         label: "Tasks",
         section: "Organization",
         description: "Assign & track execution",
+      },
+      {
+        href: "/analytics",
+        label: "Analytics",
+        section: "Organization",
+        description: "Delivery, health & workload",
       }
     );
     return items;
@@ -97,6 +103,12 @@ export function getSidebarNavItems(input: {
         label: "Tasks",
         section: "Delivery",
         description: "Plan & assign team tasks",
+      },
+      {
+        href: "/analytics",
+        label: "Analytics",
+        section: "Delivery",
+        description: "Delivery, health & workload",
       }
     );
     return items;
@@ -124,6 +136,13 @@ export function getSidebarNavItems(input: {
         section: "Audit & Compliance",
         description: "Read-only task inspection",
         readOnly: true,
+      },
+      {
+        href: "/analytics",
+        label: "Analytics",
+        section: "Audit & Compliance",
+        description: "Read-only delivery metrics",
+        readOnly: true,
       }
     );
     return items;
@@ -148,6 +167,13 @@ export function getSidebarNavItems(input: {
       label: "Tasks",
       section: "My Work",
       description: "Update assigned tasks",
+    },
+    {
+      href: "/analytics",
+      label: "Analytics",
+      section: "My Work",
+      description: "Team delivery & workload",
+      readOnly: true,
     }
   );
   return items;

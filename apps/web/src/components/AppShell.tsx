@@ -65,6 +65,19 @@ function NavIcon({ href }: { href: SidebarNavItem["href"] }) {
       </svg>
     );
   }
+  if (href === "/analytics") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0">
+        <path
+          d="M4 16V10M9 16V5M14 16V8M2.5 16.5h15"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
   return (
     <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0">
       <rect x="3" y="3" width="6" height="6" rx="1.2" stroke="currentColor" strokeWidth="1.6" />
