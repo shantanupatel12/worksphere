@@ -74,6 +74,7 @@ export const openApiSpec = {
           "201": { description: "User created with access and refresh tokens" },
           "400": { description: "Validation error" },
           "409": { description: "Email already exists" },
+          "429": { description: "RATE_LIMITED — registration rate limit exceeded (includes Retry-After header)" },
         },
       },
     },
@@ -84,6 +85,7 @@ export const openApiSpec = {
         responses: {
           "200": { description: "Authenticated tokens returned" },
           "401": { description: "Invalid credentials" },
+          "429": { description: "RATE_LIMITED — login rate limit exceeded per ip + lowercased email (includes Retry-After header)" },
         },
       },
     },
@@ -94,6 +96,7 @@ export const openApiSpec = {
         responses: {
           "200": { description: "New token pair issued" },
           "401": { description: "Invalid, expired, or reused refresh token" },
+          "429": { description: "RATE_LIMITED — refresh rate limit exceeded (includes Retry-After header)" },
         },
       },
     },
@@ -132,6 +135,45 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/organizations/{orgId}": {
+      get: {
+        tags: ["Organizations"],
+        summary: "Get organization details and caller membership role",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          "200": { description: "Organization details and membership role" },
+          "403": { description: "Cross-tenant denied" },
+          "404": { description: "Organization not found" },
+        },
+      },
+      patch: {
+        tags: ["Organizations"],
+        summary: "Update organization name (owner only)",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                  name: { type: "string", minLength: 1, maxLength: 120 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Organization updated" },
+          "400": { description: "Validation error" },
+          "403": { description: "Owner role required" },
+          "404": { description: "Organization not found" },
+        },
+      },
+    },
     "/api/v1/organizations/{orgId}/members": {
       get: {
         tags: ["Memberships"],
@@ -144,6 +186,68 @@ export const openApiSpec = {
         summary: "Add existing user to organization (owner only)",
         security: [{ bearerAuth: [] }],
         responses: { "201": { description: "Member added" }, "403": { description: "Owner role required" } },
+      },
+    },
+    "/api/v1/organizations/{orgId}/members/{memberId}": {
+      patch: {
+        tags: ["Memberships"],
+        summary: "Update a member role (owner only)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "memberId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["role"],
+                properties: {
+                  role: { type: "string", enum: ["owner", "project_manager", "member", "auditor"] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Updated member record" },
+          "400": { description: "LAST_OWNER_REQUIRED or validation error" },
+          "403": { description: "Owner role required" },
+          "404": { description: "Membership not found" },
+        },
+      },
+      delete: {
+        tags: ["Memberships"],
+        summary: "Remove a member and atomically unassign same-tenant tasks (owner only)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "memberId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          "200": { description: "Member removed successfully" },
+          "400": { description: "LAST_OWNER_REQUIRED — cannot remove the last owner" },
+          "403": { description: "Owner role required" },
+          "404": { description: "Membership not found" },
+        },
+      },
+    },
+    "/api/v1/organizations/{orgId}/activity": {
+      get: {
+        tags: ["Organizations"],
+        summary: "List tenant activity logs (owner, project_manager, auditor)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+        ],
+        responses: {
+          "200": { description: "Paginated activity logs" },
+          "403": { description: "Insufficient role or cross-tenant denied" },
+        },
       },
     },
     "/api/v1/organizations/{orgId}/projects": {
@@ -160,6 +264,52 @@ export const openApiSpec = {
         responses: { "201": { description: "Project created" }, "403": { description: "Insufficient role" } },
       },
     },
+    "/api/v1/organizations/{orgId}/projects/{projectId}": {
+      get: {
+        tags: ["Projects"],
+        summary: "Get project details",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "projectId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          "200": { description: "Project record" },
+          "403": { description: "Cross-tenant denied" },
+          "404": { description: "Project not found" },
+        },
+      },
+      patch: {
+        tags: ["Projects"],
+        summary: "Update project (owner or project_manager)",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "projectId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  name: { type: "string", minLength: 1, maxLength: 150 },
+                  description: { type: "string", maxLength: 4000 },
+                  status: { type: "string", enum: ["active", "completed", "archived"] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Updated project record" },
+          "400": { description: "Validation error" },
+          "403": { description: "Insufficient role" },
+          "404": { description: "Project not found" },
+        },
+      },
+    },
     "/api/v1/organizations/{orgId}/tasks": {
       get: {
         tags: ["Tasks"],
@@ -171,6 +321,26 @@ export const openApiSpec = {
         tags: ["Tasks"],
         summary: "Create task (owner or project_manager)",
         security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["projectId", "title"],
+                properties: {
+                  projectId: { type: "string", format: "uuid" },
+                  title: { type: "string", minLength: 1, maxLength: 200 },
+                  description: { type: "string", maxLength: 4000 },
+                  status: { type: "string", enum: ["todo", "in_progress", "in_review", "done"] },
+                  priority: { type: "string", enum: ["low", "medium", "high", "urgent"] },
+                  assignedTo: { type: "string", format: "uuid", nullable: true },
+                  dueDate: { type: "string", format: "date-time", nullable: true },
+                },
+              },
+            },
+          },
+        },
         responses: { "201": { description: "Task created (v1)" } },
       },
     },
@@ -185,6 +355,26 @@ export const openApiSpec = {
         tags: ["Tasks"],
         summary: "Update task with optimistic concurrency version check",
         security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["version"],
+                properties: {
+                  version: { type: "integer", minimum: 1 },
+                  title: { type: "string", minLength: 1, maxLength: 200 },
+                  description: { type: "string", maxLength: 4000 },
+                  status: { type: "string", enum: ["todo", "in_progress", "in_review", "done"] },
+                  priority: { type: "string", enum: ["low", "medium", "high", "urgent"] },
+                  assignedTo: { type: "string", format: "uuid", nullable: true },
+                  dueDate: { type: "string", format: "date-time", nullable: true },
+                },
+              },
+            },
+          },
+        },
         responses: {
           "200": { description: "Task updated and version incremented" },
           "409": { description: "VERSION_CONFLICT — stale version rejected without overwriting" },

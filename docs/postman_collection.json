@@ -11,6 +11,7 @@
     { "key": "accessToken", "value": "" },
     { "key": "refreshToken", "value": "" },
     { "key": "orgId", "value": "" },
+    { "key": "memberId", "value": "" },
     { "key": "projectId", "value": "" },
     { "key": "taskId", "value": "" },
     { "key": "taskVersion", "value": "1" },
@@ -41,6 +42,7 @@
           "name": "Register",
           "request": {
             "method": "POST",
+            "description": "Rate-limited per IP (returns 429 RATE_LIMITED with Retry-After header when exceeded).",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
@@ -53,6 +55,7 @@
           "name": "Login",
           "request": {
             "method": "POST",
+            "description": "Rate-limited per IP + lowercased email (returns 429 RATE_LIMITED with Retry-After header when exceeded).",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
@@ -73,6 +76,7 @@
           "name": "Refresh Token",
           "request": {
             "method": "POST",
+            "description": "Rate-limited per IP (returns 429 RATE_LIMITED with Retry-After header when exceeded).",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
@@ -122,6 +126,29 @@
           }
         },
         {
+          "name": "Get Organization Details",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}"
+          }
+        },
+        {
+          "name": "Update Organization",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Corp Updated\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}"
+          }
+        },
+        {
           "name": "List Organization Members",
           "request": {
             "method": "GET",
@@ -145,6 +172,29 @@
           }
         },
         {
+          "name": "Update Member Role",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"project_manager\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/members/{{memberId}}"
+          }
+        },
+        {
+          "name": "Remove Member",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/members/{{memberId}}"
+          }
+        },
+        {
           "name": "List Activity Logs",
           "request": {
             "method": "GET",
@@ -163,6 +213,14 @@
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
             "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/projects?limit=25&offset=0"
+          }
+        },
+        {
+          "name": "Get Project Details",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/projects/{{projectId}}"
           }
         },
         {
@@ -218,7 +276,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"title\": \"Prepare release checklist\",\n  \"description\": \"Verify migrations and tests\",\n  \"priority\": \"high\"\n}"
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"title\": \"Prepare release checklist\",\n  \"description\": \"Verify migrations and tests\",\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-20T23:59:59.000Z\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/tasks"
           }
@@ -233,7 +291,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"version\": {{taskVersion}},\n  \"status\": \"in_progress\"\n}"
+              "raw": "{\n  \"version\": {{taskVersion}},\n  \"status\": \"in_progress\",\n  \"dueDate\": \"2026-12-22T23:59:59.000Z\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/organizations/{{orgId}}/tasks/{{taskId}}"
           }
