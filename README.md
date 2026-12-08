@@ -2,7 +2,16 @@
 
 Multi-tenant project management and workflow automation platform built for the **WorkSphere** technical assessment ([BRIEF.md](BRIEF.md), [PLAN.md](PLAN.md)).
 
-> **Honest Scope Notice:** WorkSphere was built on a 7-day, \$0 free-tier schedule. Core multi-tenant workflows, authentication, RBAC, task optimistic concurrency (`409`), DB-backed idempotent notifications, Next.js App Router UI, FastAPI streaming analytics, OpenAPI/Postman docs, and GitHub Actions CI are implemented and locally verified. Live Render/Vercel deployment, a demo seed script, and several advanced modules from [BRIEF.md](BRIEF.md) remain **Partial** or **Not Implemented** (see the [15-Assessment Status Table](#10-honest-assessment-status-table-all-15-areas)).
+> **Honest Scope Notice:** WorkSphere was built on a 7-day, \$0 free-tier schedule. Core multi-tenant workflows, authentication, auth rate limiting, RBAC, task optimistic concurrency (`409`), DB-backed idempotent notifications with stale-job recovery, role-specific Next.js dashboards, idempotent demo seed script, FastAPI streaming analytics, expanded OpenAPI/Postman docs, and live Vercel + Render + Neon deployments are implemented. Several advanced modules from [BRIEF.md](BRIEF.md) remain **Partial** or **Not Implemented** (see the [15-Assessment Status Table](#10-honest-assessment-status-table-all-15-areas)).
+
+### Live Deployment URLs
+| Service | Host | Live URL | Health / Docs |
+| --- | --- | --- | --- |
+| **Frontend Web App** | Vercel (free tier) | https://worksphere-azure.vercel.app | — |
+| **Express Core API** | Render (free tier) | https://worksphere-api-onzb.onrender.com | [Health](https://worksphere-api-onzb.onrender.com/health) · [Swagger UI](https://worksphere-api-onzb.onrender.com/api/v1/docs/) |
+| **FastAPI Analytics** | Render (free tier) | https://worksphere-analytics-efun.onrender.com | [Health](https://worksphere-analytics-efun.onrender.com/health) (`{"status":"ok","service":"worksphere-analytics"}`) · [Docs](https://worksphere-analytics-efun.onrender.com/docs) |
+
+*(Note: FastAPI Analytics is deployed on Render, but not wired to the Express API yet.)*
 
 ---
 
@@ -11,15 +20,15 @@ Multi-tenant project management and workflow automation platform built for the *
 WorkSphere isolates multiple organizations (tenants) inside a shared PostgreSQL database so each company sees only its own members, projects, tasks, activity logs, and notifications.
 
 ### Implemented Core Capabilities
-* **Authentication & Session Security (`apps/api`):** Sign up, login, `crypto.scrypt` password hashing (`timingSafeEqual`), short-lived JWT access tokens (`900s`), SHA-256 hashed refresh-token rotation with family revocation on token reuse, and DB-backed logout revocation.
+* **Authentication & Session Security (`apps/api`):** Sign up, login, `crypto.scrypt` password hashing (`timingSafeEqual`), short-lived JWT access tokens (`900s`), SHA-256 hashed refresh-token rotation with family revocation on token reuse, DB-backed logout revocation, and in-memory fixed-window rate limiting (`429 RATE_LIMITED`) on `/register`, `/login` (keyed by `ip + lowercased email`), and `/refresh`.
 * **Multi-Tenant Isolation & RBAC (`apps/api`):**
   * **Platform Administrator (`platform_admin`):** Separate system-level role on `users.platform_role` (`GET /api/v1/platform/organizations`, `PATCH /api/v1/platform/organizations/:orgId/status`). Cannot access organization-scoped data without an explicit membership row.
   * **Organization Roles (`memberships.role`):** `owner`, `project_manager`, `member`, and strictly read-only `auditor`, all resolved server-side from PostgreSQL.
-* **Projects, Tasks & Optimistic Concurrency (`apps/api`):** Versioned REST APIs (`/api/v1/organizations/:orgId/...`) with pagination/filtering, Zod validation, transactional `activity_logs`, safe member removal (atomically unassigns same-tenant tasks and increments task versions inside the deletion transaction), and `tasks.version` optimistic locking returning **HTTP `409 VERSION_CONFLICT`** instead of silent overwrites.
-* **Idempotent Notification Jobs (`apps/api`):** PostgreSQL-backed `notification_jobs` queue using unique `idempotency_key`, `FOR UPDATE SKIP LOCKED` claiming, bounded `max_attempts` retries, and `ON CONFLICT (idempotency_key) DO NOTHING` delivery into `notifications`.
-* **Next.js App Router Frontend (`apps/web`):** Responsive Tailwind UI with `/login`, `/register`, `/platform` (`platform_admin`), `/dashboard`, `/projects`, and `/tasks` (including `409 VERSION_CONFLICT` recovery banner + **Reload Latest Task**), single-flight `401` token refresh, and role-aware controls.
-* **Python FastAPI Analytics Service (`services/analytics`):** Standalone service with `/health`, fail-closed `/ready` + `hmac.compare_digest` `X-Service-Key` verification, Pydantic validation, single-pass streaming aggregation, and streaming CSV export (`/api/v1/analytics/summary`, `/api/v1/analytics/export.csv`).
-* **Docs & CI:** OpenAPI 3.0.3 JSON + Swagger UI (`/api/v1/openapi.json`, `/api/v1/docs/`), [Postman collection](docs/postman_collection.json), [GitHub Actions CI](.github/workflows/ci.yml), and [Render blueprint](render.yaml).
+* **Projects, Tasks & Optimistic Concurrency (`apps/api`):** Versioned REST APIs (`/api/v1/organizations/:orgId/...`) with pagination/filtering, Zod validation, transactional `activity_logs`, safe member removal (atomically unassigns same-tenant tasks and increments task versions inside the deletion transaction, enforcing `400 LAST_OWNER_REQUIRED`), task `dueDate` support, and `tasks.version` optimistic locking returning **HTTP `409 VERSION_CONFLICT`**.
+* **Idempotent Notification Jobs (`apps/api`):** PostgreSQL-backed `notification_jobs` queue using unique `idempotency_key`, `FOR UPDATE SKIP LOCKED` claiming, configurable stale `'processing'` job reclaim on worker restart (`DEFAULT_STALE_PROCESSING_SECONDS = 300`), bounded `max_attempts` retries, and `ON CONFLICT (idempotency_key) DO NOTHING` delivery into `notifications`.
+* **Next.js App Router Frontend (`apps/web`):** Responsive Tailwind SaaS shell with persistent desktop sidebar + mobile drawer, role-specific menus and dashboards (`platform_admin`, `owner`, `project_manager`, `member`, `auditor`), inline SVG charts, owner member role/removal controls, task due dates (`UTC 23:59:59`), `409 VERSION_CONFLICT` recovery + **Reload Latest Task**, pagination (`limit + 1`), and single-flight `401` token refresh.
+* **Python FastAPI Analytics Service (`services/analytics`):** Standalone service deployed live on Render (not wired to Express yet) with `/health`, fail-closed `/ready` + `hmac.compare_digest` `X-Service-Key` verification, Pydantic validation, single-pass streaming aggregation, and streaming CSV export (`/api/v1/analytics/summary`, `/api/v1/analytics/export.csv`).
+* **Docs, Seed & CI:** OpenAPI 3.0.3 JSON + Swagger UI (`/api/v1/openapi.json`, `/api/v1/docs/`), [Postman collection](docs/postman_collection.json), idempotent [seed.mjs](apps/api/scripts/seed.mjs), [assessment notes](docs/assessments/), [GitHub Actions CI](.github/workflows/ci.yml), and [Render blueprint](render.yaml).
 
 ---
 
@@ -41,17 +50,19 @@ WorkSphere-Project/
 ├── apps/
 │   ├── api/                           # Express + TypeScript REST API & SQL migrations (001-003)
 │   │   ├── db/migrations/             # 001_initial_schema.sql, 002_refresh_tokens.sql, 003_notifications.sql
-│   │   ├── scripts/migrate.mjs        # Transactional SQL migration runner & table verifier
-│   │   ├── src/                       # config, db, docs, middleware, routes, controllers, services, repositories, validation
-│   │   └── tests/                     # 5 Vitest + Supertest integration test suites (19 tests)
+│   │   ├── scripts/                   # migrate.mjs (migrations & table check), seed.mjs (idempotent demo seed)
+│   │   ├── src/                       # config, db, docs, middleware (incl. rateLimit.ts), routes, controllers, services, repositories, validation
+│   │   └── tests/                     # 5 Vitest + Supertest integration test suites (21 tests)
 │   └── web/                           # Next.js 15 App Router frontend
 │       ├── e2e/worksphere.spec.ts     # Playwright browser E2E test
-│       ├── src/                       # app pages, components, lib (api/session/permissions), types
-│       └── tests/frontend.test.ts     # Vitest unit tests (5 tests)
-├── docs/postman_collection.json       # Postman v2.1 collection
+│       ├── src/                       # app pages, components (AppShell, DashboardVisuals, PaginationControls), lib, types
+│       └── tests/frontend.test.ts     # Vitest unit tests (9 tests)
+├── docs/
+│   ├── assessments/                   # 15 short per-assessment verification notes (01-15)
+│   └── postman_collection.json        # Postman v2.1 collection
 ├── services/analytics/                # Standalone Python FastAPI analytics service + pytest + benchmark
 ├── .env.example                       # Root backend environment template
-└── render.yaml                        # Free-tier Render deployment blueprint (not yet deployed)
+└── render.yaml                        # Free-tier Render deployment blueprint (API + Analytics live on Render)
 ```
 
 ---
@@ -187,12 +198,17 @@ npm --prefix apps/api run db:seed
 ```
 
 ### Demo Seed Accounts (`npm --prefix apps/api run db:seed`)
-The idempotent [seed.mjs](apps/api/scripts/seed.mjs) script seeds **Acme Demo Workspace** (`slug: acme-demo`), 3 sample projects, 5 sample tasks, sample activity/notification records, and 5 synthetic accounts using whatever password you set in `SEED_DEMO_PASSWORD` in `.env`:
-* `admin@worksphere.demo` — `platform_admin` (platform-level role, intentionally no organization membership)
-* `owner@worksphere.demo` — `owner` in `acme-demo`
-* `pm@worksphere.demo` — `project_manager` in `acme-demo`
-* `member@worksphere.demo` — `member` in `acme-demo`
-* `auditor@worksphere.demo` — `auditor` in `acme-demo` (read-only)
+Demo accounts are **created by running `npm --prefix apps/api run db:seed` against the deployer's target database** (never assume a fresh or live database is pre-seeded).
+
+The idempotent [seed.mjs](apps/api/scripts/seed.mjs) script refuses to run when `NODE_ENV=production` and requires `SEED_DEMO_PASSWORD` (>= 12 characters) in `.env` or your environment — no default password exists in code or docs. Running it seeds **Acme Demo Workspace** (`slug: acme-demo`), 3 sample projects, 5 sample tasks, sample activity/notifications, and these 5 accounts (password = value of `SEED_DEMO_PASSWORD` set by the deployer):
+
+| Email | Role | Organization | Notes |
+| --- | --- | --- | --- |
+| `admin@worksphere.demo` | `platform_admin` | None | Platform-level role, intentionally no org membership |
+| `owner@worksphere.demo` | `owner` | `acme-demo` | Full workspace & member controls |
+| `pm@worksphere.demo` | `project_manager` | `acme-demo` | Delivery, project & task management |
+| `member@worksphere.demo` | `member` | `acme-demo` | Assigned tasks & workspace updates |
+| `auditor@worksphere.demo` | `auditor` | `acme-demo` | Strictly read-only audit access |
 
 ---
 
@@ -236,17 +252,18 @@ npm --prefix apps/web run e2e
 $env:PYTHONPATH="services\analytics"; .\services\analytics\.venv\Scripts\python.exe services\analytics\benchmark.py
 ```
 
-### Verified Local Test Coverage
-* **Express API (`npm --prefix apps/api test`):** **5 files, 19 / 19 tests passed** against Neon (`typecheck` & `tsc` passed):
+### Verified Test Coverage
+API (`21/21`) and Web (`9/9`) suites were last verified locally before this docs pass; the docs-pass re-run is pending (local DNS resolution to Neon failed with `ENOTFOUND` during the docs-pass check), and the CI result will be added after this PR runs.
+* **Express API (`npm --prefix apps/api test`):** Last verified locally before this docs pass at **5 files, 21 / 21 tests passed** against Neon (`typecheck` & `tsc` passed; `NODE_ENV=test` uses a high default rate-limit ceiling so existing suites pass while dedicated `429` tests use custom tiny limits; docs-pass re-run pending due to local Neon DNS failure):
   * `tests/health.test.ts` (`3/3`): `/health`, `/ready` (Neon), `/api/v1/openapi.json` & `/api/v1/docs/`
-  * `tests/auth.test.ts` (`6/6`): registration, duplicate email `409`, Zod `400`, login failures `401`, refresh-token rotation + family reuse revocation, logout + `/me`
+  * `tests/auth.test.ts` (`7/7`): registration, duplicate email `409`, Zod `400`, login failures `401`, refresh-token rotation + family reuse revocation, logout + `/me`, and `429 RATE_LIMITED` on `/login` (`ip + lowercased email`), `/register`, `/refresh`
   * `tests/tenant.test.ts` (`4/4`): unauthenticated `401`, cross-tenant isolation `403`/`404`, `owner`/`project_manager`/`member`/read-only `auditor` permissions, `platform_admin` separation + org suspension
   * `tests/projectsTasks.test.ts` (`4/4`): role permissions, cross-tenant project/task/assignee blocking, concurrent/stale `409 VERSION_CONFLICT`, and transactional task unassignment on member removal
-  * `tests/notifications.test.ts` (`2/2`): `idempotency_key` deduplication, failed-attempt retry → single notification, `max_attempts` stop
+  * `tests/notifications.test.ts` (`3/3`): `idempotency_key` deduplication, failed-attempt retry → single notification, `max_attempts` stop, and stale `'processing'` job reclaim after worker interruption
 * **Next.js Frontend (`apps/web`):**
-  * `npm --prefix apps/web test`: **1 file, 5 / 5 unit tests passed** (mocked `fetch` — RBAC helpers, single-flight `401` refresh deduplication, session clearing, `409` error extraction, Zod schemas)
+  * `npm --prefix apps/web test`: Last verified locally before this docs pass at **1 file, 9 / 9 unit tests passed** (mocked `fetch` — RBAC & sidebar role helpers, workspace metrics, due-date UTC ISO conversion/clearing, `limit + 1` pagination, `LAST_OWNER_REQUIRED` error mapping, single-flight `401` refresh, `409` extraction, Zod schemas)
   * `npm --prefix apps/web run build`: **Passed** (`10/10` static routes; `tsc --noEmit` passed)
-  * `npm --prefix apps/web run e2e`: **1 / 1 Playwright test passed** (`worksphere.spec.ts` against live local Express + Next.js + Neon)
+  * `npm --prefix apps/web run e2e`: **1 / 1 Playwright test passed** (`worksphere.spec.ts` against local built Express + Next.js + Neon)
 * **FastAPI Analytics (`services/analytics`):**
   * `pytest`: **7 / 7 tests passed** (`/health`, `/ready`, fail-closed production `503`, explicit local dev, `401` key check, `422` validation, summary metrics, streaming CSV + 5,000-item generator)
   * `benchmark.py`: Streamed **25,000 tasks in 163.60 ms** (sample input/output in [sample_input.json](services/analytics/sample_input.json) & [sample_output.json](services/analytics/sample_output.json))
@@ -256,57 +273,60 @@ $env:PYTHONPATH="services\analytics"; .\services\analytics\.venv\Scripts\python.
 ## 9. API Documentation & Postman Collection
 
 * **Express OpenAPI / Swagger:**
-  * JSON Spec: `GET http://localhost:4000/api/v1/openapi.json`
-  * Swagger UI: `http://localhost:4000/api/v1/docs/`
+  * Local JSON / UI: `http://localhost:4000/api/v1/openapi.json` · `http://localhost:4000/api/v1/docs/`
+  * Live Render JSON / UI: `https://worksphere-api-onzb.onrender.com/api/v1/openapi.json` · `https://worksphere-api-onzb.onrender.com/api/v1/docs/`
 * **FastAPI OpenAPI / Swagger:**
-  * JSON Spec: `GET http://localhost:8000/openapi.json`
-  * Swagger UI: `http://localhost:8000/docs`
-* **Postman Collection:** Import [docs/postman_collection.json](docs/postman_collection.json) (covers Health/Docs, Auth, Organizations & Members, Projects, Tasks, Notifications, Platform Admin, and FastAPI Analytics; `analyticsServiceKey` defaults to `""` so no secret is embedded).
+  * Local: `http://localhost:8000/openapi.json` · `http://localhost:8000/docs`
+  * Live Render: `https://worksphere-analytics-efun.onrender.com/openapi.json` · `https://worksphere-analytics-efun.onrender.com/docs`
+* **Postman Collection:** Import [docs/postman_collection.json](docs/postman_collection.json) (covers Health/Docs, Auth with `429` notes, Organizations & Members incl. role update & removal, Projects, Tasks incl. `dueDate`, Notifications, Platform Admin, and FastAPI Analytics; `analyticsServiceKey` defaults to `""` so no secret is embedded).
 
 ---
 
 ## 10. Honest Assessment Status Table (All 15 Areas)
 
-No assessment is labeled **Complete** unless it satisfies all requirements in [BRIEF.md](BRIEF.md).
+No assessment is labeled **Complete** unless it satisfies all requirements in [BRIEF.md](BRIEF.md). Detailed per-assessment evidence notes live in [docs/assessments/](docs/assessments/).
 
-| # | Assessment Area | Status | What Is Implemented vs. Missing |
-| --- | --- | --- | --- |
-| **01** | Frontend architecture | **Partial** | Responsive Next.js App Router, role-aware pages (`/login`, `/register`, `/platform`, `/dashboard`, `/projects`, `/tasks`), `409` recovery, protected routes. *Missing:* subtasks/comments/attachments/workflow-rules UI and React Testing Library component tests. |
-| **02** | Express core API | **Partial** | Versioned layered API for auth, orgs, memberships, projects, tasks, notifications, activity logs, and platform admin. *Missing:* email invitations, teams, milestones, subtasks, comments, attachments, rate limiting. |
-| **03** | PostgreSQL model | **Partial** | Normalized tables, FKs, composite tenant FKs, unique constraints, indexes, transactional migrations (`001`–`003`). *Missing:* `comments` & `attachments` tables and repeatable seed script. |
-| **04** | Auth | **Partial** | `scrypt` hashing, short-lived access JWT, refresh-token rotation + reuse detection, DB logout revocation, RBAC & tenant isolation verified by tests. *Missing:* brute-force rate limiting on auth routes. |
-| **05** | Python processing | **Partial** | Streaming generator processor & CSV export (`processor.py`), sample I/O, and 25k-task benchmark. *Missing:* direct Neon DB export integration and full dataset cycle-time/productivity report suite. |
-| **06** | FastAPI analytics | **Partial** | Standalone service with `/health`, fail-closed `/ready`, `X-Service-Key`, Pydantic validation, `pytest` suite. *Missing:* Express-to-FastAPI proxy integration and live UI analytics view. |
-| **07** | Real-time & queues | **Partial** | DB-backed `notification_jobs` queue with `idempotency_key`, `FOR UPDATE SKIP LOCKED`, bounded retries, and `notifications`. *Missing:* Redis, BullMQ, WebSockets live updates, dead-letter recovery UI. |
-| **08** | Integrations | **Not Implemented** | External email, S3/R2 object storage, calendar sync, webhook signature verification, and sandbox payments are not implemented. |
-| **09** | Docker | **Not Implemented** | Intentionally skipped per [PLAN.md](PLAN.md) in favor of Neon + direct local Node/Python runs (see justification below). |
-| **10** | Git collaboration | **Partial** | Clean incremental daily commits on `main` plus merged feature-branch PR #1 (`fix/member-removal` -> `ab5156c`). *Missing:* `CODEOWNERS`, branch protection enforcement, and multi-reviewer approvals in solo development. |
-| **11** | CI/CD | **Partial** | [ci.yml](.github/workflows/ci.yml) runs `api` (against a separate PostgreSQL 16 test service, `postgres:16-alpine`, while the configured Neon database is PostgreSQL 18.7), `web`, and `analytics` checks; **WorkSphere CI #4** for merge commit `ab5156c` succeeded on GitHub Actions. *Missing:* Playwright in CI, security scans, Docker builds, staging/prod deploy & rollback. |
-| **12** | Testing | **Partial** | 19 API/DB tests, 5 frontend unit tests (mocked `fetch`), 1 Playwright E2E, 7 Python tests. *Missing:* React component tests, browser `409` E2E test, coverage reports, failure-drill tests. |
-| **13** | API docs | **Partial** | Express OpenAPI/Swagger, FastAPI OpenAPI, Postman collection. *Missing:* secondary routes in `openapi.ts` (`/organizations/{orgId}`, `/members/{memberId}`, `/activity`, `/projects/{projectId}`), webhook/rate-limit docs, live Postman run. |
-| **14** | Deployment | **Partial** | [render.yaml](render.yaml) created for free-tier Render + Vercel guide. *Missing:* actual live deployment URLs, custom domain, backups/restore verification, monitoring dashboards. |
-| **15** | Incident response | **Not Implemented** | Formal failure-injection drills (DB latency, Redis outage, email failure) and RCA reports are not implemented. |
+| # | Assessment Area | Status | What Is Implemented vs. Missing | Details |
+| --- | --- | --- | --- | --- |
+| **01** | Frontend architecture | **Partial** | Role-specific SaaS sidebar shell & dashboards, inline SVG charts, owner member controls, task `dueDate`, `409` recovery, pagination (`limit + 1`). *Missing:* subtasks/comments/attachments/workflow-rules UI and React Testing Library component tests. | [01](docs/assessments/01-frontend-architecture.md) |
+| **02** | Express core API | **Partial** | Versioned layered API for auth (rate-limited), orgs, memberships, projects, tasks (`dueDate`), notifications, activity logs, and platform admin. *Missing:* email invitations, teams, milestones, subtasks, comments, attachments. | [02](docs/assessments/02-express-core-api.md) |
+| **03** | PostgreSQL model | **Partial** | Normalized tables, FKs, composite tenant FKs, unique constraints, indexes, transactional migrations (`001`–`003`), idempotent `seed.mjs`. *Missing:* `comments` & `attachments` tables. | [03](docs/assessments/03-postgresql-model.md) |
+| **04** | Auth | **Partial** | `scrypt` hashing, short-lived access JWT, refresh-token rotation + reuse detection, DB logout revocation, RBAC, tenant isolation, and in-memory auth rate limiting (`429`). *Missing:* distributed Redis rate limit store & per-IP total login cap. | [04](docs/assessments/04-auth.md) |
+| **05** | Python processing | **Partial** | Streaming generator processor & CSV export (`processor.py`), sample I/O, and 25k-task benchmark. *Missing:* direct Neon DB export integration and full dataset cycle-time/productivity report suite. | [05](docs/assessments/05-python-processing.md) |
+| **06** | FastAPI analytics | **Partial** | Standalone service deployed live on Render (`worksphere-analytics-efun.onrender.com`) with `/health`, fail-closed `/ready`, `X-Service-Key`, Pydantic validation, `pytest` suite. *Missing:* wired Express-to-FastAPI proxy and live UI analytics view. | [06](docs/assessments/06-fastapi-analytics.md) |
+| **07** | Real-time & queues | **Partial** | DB-backed `notification_jobs` queue with `idempotency_key`, `FOR UPDATE SKIP LOCKED`, stale `'processing'` job reclaim on restart, bounded retries, and `notifications`. *Missing:* Redis, BullMQ, WebSockets live updates, dead-letter recovery UI. | [07](docs/assessments/07-realtime-and-queues.md) |
+| **08** | Integrations | **Not Implemented** | External email, S3/R2 object storage, calendar sync, webhook signature verification, and sandbox payments are not implemented. | [08](docs/assessments/08-integrations.md) |
+| **09** | Docker | **Not Implemented** | Intentionally skipped per [PLAN.md](PLAN.md) in favor of Neon + Render/Vercel + direct local Node/Python runs (see justification below). | [09](docs/assessments/09-docker.md) |
+| **10** | Git collaboration | **Partial** | Clean incremental daily commits on `main` plus merged feature-branch PRs `#1`–`#4`. *Missing:* `CODEOWNERS`, branch protection enforcement, and multi-reviewer approvals in solo development. | [10](docs/assessments/10-git-collaboration.md) |
+| **11** | CI/CD | **Partial** | [ci.yml](.github/workflows/ci.yml) runs `api` (against a separate PostgreSQL 16 test service, `postgres:16-alpine`, while the configured Neon database is PostgreSQL 18.7), `web`, and `analytics` checks; **WorkSphere CI #4** (`ab5156c`) verified green. *Missing:* CI verification for PR #2–#4, Playwright in CI, security scans, Docker builds, staging/prod deploy & rollback. | [11](docs/assessments/11-ci-cd.md) |
+| **12** | Testing | **Partial** | 21 API/DB tests, 9 frontend unit tests (mocked `fetch`), 1 Playwright E2E, 7 Python tests. *Missing:* React component tests, browser `409` E2E test, coverage reports, failure-drill tests. | [12](docs/assessments/12-testing.md) |
+| **13** | API docs | **Partial** | Express OpenAPI/Swagger, FastAPI OpenAPI, Postman collection (including all 7 secondary operations, `429`, and `dueDate`). *Missing:* webhook docs and live Postman/Newman run report. | [13](docs/assessments/13-api-docs.md) |
+| **14** | Deployment | **Partial** | Web live on Vercel (`worksphere-azure.vercel.app`), Express API (`worksphere-api-onzb.onrender.com`) & FastAPI Analytics (`worksphere-analytics-efun.onrender.com`) live on Render + Neon PostgreSQL (`neondb`). *Missing:* Express-to-Analytics wiring, custom domain, backup/restore drill, monitoring dashboards. | [14](docs/assessments/14-deployment.md) |
+| **15** | Incident response | **Not Implemented** | Formal failure-injection drills (DB latency, Redis outage, email failure) and RCA reports are not implemented. | [15](docs/assessments/15-incident-response.md) |
 
 ---
 
 ## 11. Deployment Architecture & Neon / Render / Vercel Choices
 
-### Free-Tier Architecture (Configured, Not Yet Deployed)
-* **Database:** **Neon** free PostgreSQL (`neondb`, migrations `001`–`003` already applied).
-* **Backend APIs:** [render.yaml](render.yaml) defines two Render `plan: free` web services (`worksphere-api` using `npm ci --include=dev && npm run build` → `npm run start`, and `worksphere-analytics` using `uvicorn app.main:app`). Both expose `/health` and require setting `DATABASE_URL` and `CORS_ORIGIN` (`sync: false`) in Render Dashboard.
-* **Frontend:** Deploy `apps/web` on **Vercel** (free tier) with Root Directory `apps/web` and `NEXT_PUBLIC_API_BASE_URL` pointing to the live `worksphere-api` HTTPS URL, then add the Vercel domain to `CORS_ORIGIN` on Render.
-* **Current Status:** **Not deployed yet** — no live Render or Vercel URLs exist.
+### Free-Tier Architecture (Live)
+* **Database:** **Neon** free PostgreSQL `18.7` (`neondb`, migrations `001`–`003` applied; run `npm --prefix apps/api run db:seed` against your target DB to populate demo accounts).
+* **Express Core API:** Deployed on **Render** (`plan: free`) at `https://worksphere-api-onzb.onrender.com` (`/health`, `/api/v1/docs/`).
+* **FastAPI Analytics:** Deployed on **Render** (`plan: free`) at `https://worksphere-analytics-efun.onrender.com` (`/health` returns `{"status":"ok","service":"worksphere-analytics"}`), currently standalone and **not wired to Express yet** ([render.yaml](render.yaml)).
+* **Frontend Web App:** Deployed on **Vercel** (`apps/web`, free tier) at `https://worksphere-azure.vercel.app` with `NEXT_PUBLIC_API_BASE_URL` pointing to `https://worksphere-api-onzb.onrender.com` (and the Vercel domain configured in `CORS_ORIGIN`).
 
 ### Justification for Managed Free Tools Instead of Docker / Cloud VM (`BRIEF.md` §13)
 Per [PLAN.md](PLAN.md), this build uses free managed services (**Neon**, **Render**, **Vercel**) instead of local Docker containers and a paid cloud VM because of the strict **7-day timeline** and **\$0 budget** constraint, prioritizing core multi-tenant data isolation, transactional integrity, optimistic concurrency, idempotent job retries, and automated testing first.
 
 ---
 
-## 12. Known Limitations & Incomplete Features
-* **No live deployed URLs yet:** Render and Vercel deployments have not been executed yet; Render free-tier services also sleep after ~15 minutes of inactivity (~30–50s cold start).
-* **GitHub Actions CI scope:** Workflow `.github/workflows/ci.yml` was updated to Node 24-compatible action tags (`9080615`), and **WorkSphere CI #4** for merge commit `ab5156c` (PR #1, `fix/member-removal`) succeeded on GitHub Actions; however, Playwright E2E, security/dependency scans, Docker image builds, and automated deployment/rollback remain unimplemented in CI.
-* **No demo seed script:** Demo accounts must currently be registered via the UI or `/api/v1/auth/register`.
-* **No auth rate limiting:** Login, registration, and refresh endpoints lack brute-force rate limiting.
-* **OpenAPI & E2E gaps:** `openapi.ts` omits 4 secondary route paths representing 7 HTTP operations (`/organizations/{orgId}` GET/PATCH, `/members/{memberId}` PATCH/DELETE, `/activity` GET, `/projects/{projectId}` GET/PATCH); `worksphere.spec.ts` leaves synthetic `e2e.*` test rows in Neon and does not yet exercise the `409` banner or `platform_admin` UI in a browser (those are covered by API integration tests and mocked frontend unit tests).
-* **Frontend session & fetch notes:** Tokens are stored in `sessionStorage` (clears on tab close, not `HttpOnly` cookies); `tasks/page.tsx` performs one extra initial fetch on mount due to `newProjectId` in `loadTasksData` dependencies.
-* **Deferred `BRIEF.md` scope:** External integrations (email/storage/calendar/payments), Docker/Compose, Redis/BullMQ/WebSockets, teams/milestones/subtasks/comments/attachments/invitations, and incident-response drills are not implemented.
+## 12. Known Limitations, Incomplete Features & Not Verified Yet
+* **Render/Vercel free-tier cold starts:** Render free web services sleep after ~15 minutes of inactivity, causing **30–50s cold-start latency** on the first wake request.
+* **In-memory auth rate limiter:** [rateLimit.ts](apps/api/src/middleware/rateLimit.ts) stores counters in process memory (resets on restart and is **per API instance**, not shared via Redis). In addition, `/login` is keyed by `ip + lowercased email`, so there is **no separate per-IP total login cap** across many different email addresses.
+* **Task due dates stored as UTC end-of-day:** Selecting a calendar date (`YYYY-MM-DD`) in [tasks/page.tsx](apps/web/src/app/tasks/page.tsx) converts it via [validation.ts](apps/web/src/lib/validation.ts) to UTC `23:59:59.000Z` to satisfy the API's ISO-datetime-with-offset rule; there is no time-of-day or timezone picker.
+* **Analytics live on Render, not wired to Express:** `https://worksphere-analytics-efun.onrender.com` runs independently and serves `/health`, `/ready`, `/api/v1/analytics/summary`, and `/api/v1/analytics/export.csv`, but the Express API and Next.js frontend do not call it yet.
+* **Demo seeding is manual:** Demo users exist only in databases where the deployer has run `npm --prefix apps/api run db:seed` (the live database is not assumed pre-seeded).
+* **Not verified yet:**
+  * GitHub Actions CI run status for **PR #2** (`6212446`), **PR #3** (`2e43e9c`), and **PR #4** (`37e7f43`) has not yet been confirmed from the GitHub Actions tab (only **WorkSphere CI #4** on `ab5156c` was verified).
+  * Local `uvicorn` daemon startup (`services/analytics`) and Postman collection interactive runner execution were not run as live interactive sessions (OpenAPI/Postman changes are verified via API build, API tests, and `JSON.parse`).
+* **Frontend & E2E notes:** Auth tokens are stored in `sessionStorage` (clears on tab close, not `HttpOnly` cookies); `worksphere.spec.ts` leaves synthetic `e2e.*` test rows in Neon and covers registration, org/project/task creation, and cross-tenant `403`, while `409` banner recovery, member controls, and `platform_admin` UI rely on API integration tests and mocked frontend unit tests.
+* **Deferred `BRIEF.md` scope:** Items marked **Partial** or **Not Implemented** above — external integrations (email/storage/calendar/payments), Docker/Compose, Redis/BullMQ/WebSockets, teams/milestones/subtasks/comments/attachments/invitations, Playwright in CI, and incident-response drills.
