@@ -1,10 +1,18 @@
+import codecs
 import hmac
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from datetime import datetime
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from .config import get_service_key, is_service_key_configured
+from .export_processor import ExportSchemaError, StreamingExportProcessor
 from .processor import iter_csv_report, summarize_task_stream
-from .schemas import AnalyticsRequest, AnalyticsSummaryResponse
+from .schemas import (
+    AnalyticsRequest,
+    AnalyticsSummaryResponse,
+    ExportFormat,
+    ExportProcessingReport,
+)
 
 app = FastAPI(
     title="WorkSphere Analytics Service",
@@ -76,3 +84,62 @@ def export_tasks_csv(payload: AnalyticsRequest) -> StreamingResponse:
             "Content-Disposition": f'attachment; filename="tasks-{payload.organizationId}.csv"'
         },
     )
+
+
+MAX_STREAM_LINE_CHARS = 1_048_576
+
+
+@app.post(
+    "/api/v1/analytics/process-export",
+    response_model=ExportProcessingReport,
+    dependencies=[Depends(verify_service_key)],
+)
+async def process_task_export_upload(
+    request: Request,
+    organization_id: str = Query(
+        default="default-org",
+        alias="organizationId",
+        min_length=1,
+        max_length=128,
+    ),
+    export_format: ExportFormat = Query(default="csv", alias="format"),
+    as_of: datetime | None = Query(default=None, alias="asOf"),
+) -> ExportProcessingReport:
+    """Stream-process a CSV or NDJSON export body without loading the payload into memory."""
+    processor = StreamingExportProcessor(
+        organization_id=organization_id,
+        export_format=export_format,
+        as_of=as_of,
+    )
+    decoder = codecs.getincrementaldecoder("utf-8")("strict")
+    pending = ""
+
+    try:
+        async for chunk in request.stream():
+            if not chunk:
+                continue
+            pending += decoder.decode(chunk, final=False)
+            while "\n" in pending:
+                line, pending = pending.split("\n", 1)
+                processor.feed_line(line + "\n")
+            if len(pending) > MAX_STREAM_LINE_CHARS:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Single export line exceeds maximum allowed length",
+                )
+
+        pending += decoder.decode(b"", final=True)
+        if pending:
+            processor.feed_line(pending)
+
+        return processor.finalize()
+    except UnicodeDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Export stream must be valid UTF-8: {exc.reason}",
+        ) from exc
+    except ExportSchemaError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc

@@ -1,0 +1,6 @@
+id,title,status,priority,assignedTo,dueDate,createdAt,completedAt
+t-101,Design multi-tenant PostgreSQL schema,done,high,user-asha,2026-12-03T12:00:00Z,2026-12-01T10:00:00Z,2026-12-02T10:00:00Z
+t-102,Implement optimistic task locking,in_progress,urgent,user-asha,2026-12-04T12:00:00Z,2026-12-02T09:00:00Z,
+t-103,Audit backlog triage,todo,medium,,2026-12-03T18:00:00Z,2026-12-01T08:00:00Z,
+t-104,Add notification worker tests,in_review,low,user-rohan,2026-12-10T12:00:00Z,2026-12-04T11:00:00Z,
+t-105,Verify staging backups,done,medium,user-rohan,2026-12-05T12:00:00Z,2026-12-02T14:00:00Z,2026-12-03T02:00:00Z

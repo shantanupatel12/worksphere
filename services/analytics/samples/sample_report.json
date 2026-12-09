@@ -1,0 +1,98 @@
+{
+  "summary": {
+    "organizationId": "org-demo-1",
+    "totalTasks": 5,
+    "byStatus": {
+      "todo": 1,
+      "in_progress": 1,
+      "in_review": 1,
+      "done": 2
+    },
+    "byPriority": {
+      "low": 1,
+      "medium": 2,
+      "high": 1,
+      "urgent": 1
+    },
+    "overdueCount": 2,
+    "completionRate": 40.0,
+    "avgCycleTimeHours": 18.0,
+    "healthStatus": "critical",
+    "workloadByAssignee": [
+      {
+        "assignee": "unassigned",
+        "total": 1,
+        "open": 1,
+        "done": 0,
+        "overdue": 1
+      },
+      {
+        "assignee": "user-asha",
+        "total": 2,
+        "open": 1,
+        "done": 1,
+        "overdue": 1
+      },
+      {
+        "assignee": "user-rohan",
+        "total": 2,
+        "open": 1,
+        "done": 1,
+        "overdue": 0
+      }
+    ]
+  },
+  "openTasks": 3,
+  "completedTasks": 2,
+  "cycleTimeSamples": 2,
+  "validation": {
+    "format": "csv",
+    "totalRows": 5,
+    "validRows": 5,
+    "rejectedRows": 0,
+    "errorsTruncated": false,
+    "errorSamples": []
+  },
+  "overdueWork": {
+    "overdueCount": 2,
+    "overdueRate": 40.0,
+    "openOverdueRate": 66.67,
+    "overdueByPriority": {
+      "low": 0,
+      "medium": 1,
+      "high": 0,
+      "urgent": 1
+    },
+    "unassignedCount": 1,
+    "unassignedOverdueCount": 1
+  },
+  "assigneeProductivity": [
+    {
+      "assignee": "unassigned",
+      "total": 1,
+      "open": 1,
+      "done": 0,
+      "overdue": 1,
+      "completionRate": 0.0,
+      "overdueRate": 100.0
+    },
+    {
+      "assignee": "user-asha",
+      "total": 2,
+      "open": 1,
+      "done": 1,
+      "overdue": 1,
+      "completionRate": 50.0,
+      "overdueRate": 50.0
+    },
+    {
+      "assignee": "user-rohan",
+      "total": 2,
+      "open": 1,
+      "done": 1,
+      "overdue": 0,
+      "completionRate": 50.0,
+      "overdueRate": 0.0
+    }
+  ]
+}

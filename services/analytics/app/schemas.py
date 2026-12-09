@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 TaskStatus = Literal["todo", "in_progress", "in_review", "done"]
 TaskPriority = Literal["low", "medium", "high", "urgent"]
 HealthStatus = Literal["healthy", "at_risk", "critical"]
+ExportFormat = Literal["csv", "ndjson"]
 
 
 class TaskAnalyticsItem(BaseModel):
@@ -42,3 +43,47 @@ class AnalyticsSummaryResponse(BaseModel):
     avgCycleTimeHours: Optional[float]
     healthStatus: HealthStatus
     workloadByAssignee: list[AssigneeWorkload]
+
+
+class RowValidationError(BaseModel):
+    lineNumber: int
+    reason: str
+    recordId: Optional[str] = None
+
+
+class ExportValidationStats(BaseModel):
+    format: ExportFormat
+    totalRows: int
+    validRows: int
+    rejectedRows: int
+    errorsTruncated: bool = False
+    errorSamples: list[RowValidationError] = Field(default_factory=list)
+
+
+class OverdueWorkMetrics(BaseModel):
+    overdueCount: int
+    overdueRate: float
+    openOverdueRate: float
+    overdueByPriority: dict[str, int]
+    unassignedCount: int
+    unassignedOverdueCount: int
+
+
+class AssigneeProductivityMetric(BaseModel):
+    assignee: str
+    total: int
+    open: int
+    done: int
+    overdue: int
+    completionRate: float
+    overdueRate: float
+
+
+class ExportProcessingReport(BaseModel):
+    summary: AnalyticsSummaryResponse
+    openTasks: int
+    completedTasks: int
+    cycleTimeSamples: int
+    validation: ExportValidationStats
+    overdueWork: OverdueWorkMetrics
+    assigneeProductivity: list[AssigneeProductivityMetric]
