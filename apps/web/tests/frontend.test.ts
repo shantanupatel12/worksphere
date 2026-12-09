@@ -92,21 +92,21 @@ describe("Frontend permissions, API client, 409 conflict extraction & validation
     expect(adminNav.map((i) => i.section)).toEqual(["Platform", "Workspace"]);
 
     const ownerNav = getSidebarNavItems({ platformRole: "user", orgRole: "owner" });
-    expect(ownerNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks"]);
+    expect(ownerNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks", "Analytics"]);
     expect(ownerNav[0]?.section).toBe("Overview");
     expect(ownerNav.every((i) => !i.readOnly)).toBe(true);
 
     const pmNav = getSidebarNavItems({ platformRole: "user", orgRole: "project_manager" });
-    expect(pmNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks"]);
+    expect(pmNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks", "Analytics"]);
     expect(pmNav[0]?.section).toBe("Delivery");
 
     const memberNav = getSidebarNavItems({ platformRole: "user", orgRole: "member" });
-    expect(memberNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks"]);
+    expect(memberNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks", "Analytics"]);
     expect(memberNav[0]?.section).toBe("My Work");
     expect(memberNav.find((i) => i.href === "/projects")?.readOnly).toBe(true);
 
     const auditorNav = getSidebarNavItems({ platformRole: "user", orgRole: "auditor" });
-    expect(auditorNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks"]);
+    expect(auditorNav.map((i) => i.label)).toEqual(["Dashboard", "Projects", "Tasks", "Analytics"]);
     expect(auditorNav[0]?.section).toBe("Audit & Compliance");
     expect(auditorNav.every((i) => i.readOnly === true)).toBe(true);
   });

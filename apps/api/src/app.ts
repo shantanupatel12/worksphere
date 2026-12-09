@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { env } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
+import { analyticsRouter } from "./routes/analytics.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { docsRouter } from "./routes/docs.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
@@ -44,6 +45,7 @@ export function createApp() {
   app.use("/api/v1/organizations", projectRouter);
   app.use("/api/v1/organizations", taskRouter);
   app.use("/api/v1/organizations", notificationRouter);
+  app.use("/api/v1/organizations", analyticsRouter);
   app.use("/api/v1/platform", platformRouter);
 
   app.use(notFoundHandler);

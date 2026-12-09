@@ -125,6 +125,32 @@ export interface WorkerProcessResult {
   notificationsCreated: number;
 }
 
+export type AnalyticsHealthStatus = "healthy" | "at_risk" | "critical";
+
+export interface AssigneeWorkloadItem {
+  assignee: string;
+  assigneeName: string | null;
+  assigneeEmail: string | null;
+  total: number;
+  open: number;
+  done: number;
+  overdue: number;
+}
+
+export interface AnalyticsSummary {
+  organizationId: string;
+  organizationName: string;
+  totalTasks: number;
+  completedTasks: number;
+  byStatus: Record<TaskStatus, number>;
+  byPriority: Record<TaskPriority, number>;
+  overdueCount: number;
+  completionRate: number;
+  avgCycleTimeHours: number | null;
+  healthStatus: AnalyticsHealthStatus;
+  workloadByAssignee: AssigneeWorkloadItem[];
+}
+
 export interface ApiErrorPayload {
   error: {
     code: string;

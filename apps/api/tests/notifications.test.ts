@@ -34,14 +34,32 @@ async function registerUser(label: string) {
 
 describe("Day 4: Idempotent Notification Jobs & Safe Retries", () => {
   afterAll(async () => {
-    if (createdOrgIds.length > 0) {
-      await pool.query("DELETE FROM organizations WHERE id = ANY($1::uuid[])", [createdOrgIds]);
+    try {
+      if (createdOrgIds.length > 0) {
+        await pool.query("DELETE FROM notifications WHERE organization_id = ANY($1::uuid[])", [
+          createdOrgIds,
+        ]);
+        await pool.query("DELETE FROM notification_jobs WHERE organization_id = ANY($1::uuid[])", [
+          createdOrgIds,
+        ]);
+        await pool.query("DELETE FROM tasks WHERE organization_id = ANY($1::uuid[])", [
+          createdOrgIds,
+        ]);
+        await pool.query("DELETE FROM projects WHERE organization_id = ANY($1::uuid[])", [
+          createdOrgIds,
+        ]);
+        await pool.query("DELETE FROM memberships WHERE organization_id = ANY($1::uuid[])", [
+          createdOrgIds,
+        ]);
+        await pool.query("DELETE FROM organizations WHERE id = ANY($1::uuid[])", [createdOrgIds]);
+      }
+      if (createdUserIds.length > 0) {
+        await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [createdUserIds]);
+      }
+    } finally {
+      await closePool();
     }
-    if (createdUserIds.length > 0) {
-      await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [createdUserIds]);
-    }
-    await closePool();
-  });
+  }, 60_000);
 
   it("enqueues idempotent jobs and prevents duplicate notifications across retries", async () => {
     const [owner, member] = await Promise.all([
@@ -53,6 +71,7 @@ describe("Day 4: Idempotent Notification Jobs & Safe Retries", () => {
       .post("/api/v1/organizations")
       .set("Authorization", `Bearer ${owner.accessToken}`)
       .send({ name: "Notif Org", slug: `notif-${tag()}` });
+    expect(orgRes.status).toBe(201);
     const orgId = orgRes.body.organization.id as string;
     createdOrgIds.push(orgId);
 
@@ -66,6 +85,7 @@ describe("Day 4: Idempotent Notification Jobs & Safe Retries", () => {
       .post(`/api/v1/organizations/${orgId}/projects`)
       .set("Authorization", `Bearer ${owner.accessToken}`)
       .send({ name: "Notif Project" });
+    expect(projRes.status).toBe(201);
     const projectId = projRes.body.project.id as string;
 
     const taskRes = await request(app)
@@ -153,6 +173,7 @@ describe("Day 4: Idempotent Notification Jobs & Safe Retries", () => {
       .post("/api/v1/organizations")
       .set("Authorization", `Bearer ${owner.accessToken}`)
       .send({ name: "Max Attempts Org", slug: `max-${tag()}` });
+    expect(orgRes.status).toBe(201);
     const orgId = orgRes.body.organization.id as string;
     createdOrgIds.push(orgId);
 
@@ -216,6 +237,7 @@ describe("Day 4: Idempotent Notification Jobs & Safe Retries", () => {
       .post("/api/v1/organizations")
       .set("Authorization", `Bearer ${owner.accessToken}`)
       .send({ name: "Reclaim Org", slug: `reclaim-${tag()}` });
+    expect(orgRes.status).toBe(201);
     const orgId = orgRes.body.organization.id as string;
     createdOrgIds.push(orgId);
 

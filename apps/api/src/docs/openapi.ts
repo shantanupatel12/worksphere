@@ -474,6 +474,67 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/organizations/{orgId}/analytics/summary": {
+      get: {
+        tags: ["Analytics"],
+        summary: "Get organization task analytics summary via FastAPI analytics service",
+        description:
+          "Verifies organization membership via PostgreSQL, loads up to 10,000 organization tasks (failing with 422 rather than silently truncating if exceeded), sends them server-to-server to FastAPI /api/v1/analytics/summary with X-Service-Key, validates the upstream response, and enriches member workload entries.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "orgId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          "200": {
+            description: "Analytics summary computed by FastAPI",
+            content: {
+              "application/json": {
+                example: {
+                  summary: {
+                    organizationId: "550e8400-e29b-41d4-a716-446655440000",
+                    organizationName: "Acme Corp",
+                    totalTasks: 8,
+                    completedTasks: 3,
+                    byStatus: { todo: 2, in_progress: 2, in_review: 1, done: 3 },
+                    byPriority: { low: 1, medium: 3, high: 2, urgent: 2 },
+                    overdueCount: 2,
+                    completionRate: 37.5,
+                    avgCycleTimeHours: null,
+                    healthStatus: "at_risk",
+                    workloadByAssignee: [
+                      {
+                        assignee: "11111111-1111-1111-1111-111111111111",
+                        assigneeName: "Alex Rivera",
+                        assigneeEmail: "alex@acme.test",
+                        total: 5,
+                        open: 3,
+                        done: 2,
+                        overdue: 1,
+                      },
+                      {
+                        assignee: "unassigned",
+                        assigneeName: null,
+                        assigneeEmail: null,
+                        total: 3,
+                        open: 2,
+                        done: 1,
+                        overdue: 1,
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+          "401": { description: "Authentication required" },
+          "403": { description: "ORG_ACCESS_DENIED or ORG_SUSPENDED" },
+          "422": { description: "ANALYTICS_TASK_LIMIT_EXCEEDED (> 10,000 tasks in organization)" },
+          "502": { description: "ANALYTICS_INVALID_RESPONSE or ANALYTICS_UPSTREAM_ERROR" },
+          "503": { description: "ANALYTICS_NOT_CONFIGURED or ANALYTICS_UNAVAILABLE" },
+          "504": { description: "ANALYTICS_TIMEOUT" },
+        },
+      },
+    },
     "/api/v1/organizations/{orgId}/notifications": {
       get: {
         tags: ["Notifications"],

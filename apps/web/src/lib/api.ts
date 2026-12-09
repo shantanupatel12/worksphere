@@ -1,5 +1,6 @@
 import type {
   ActivityLog,
+  AnalyticsSummary,
   ApiErrorPayload,
   AuthResponse,
   Member,
@@ -410,6 +411,14 @@ export const notificationsApi = {
         method: "POST",
         body: { limit },
       }
+    );
+  },
+};
+
+export const analyticsApi = {
+  getSummary(orgId: string) {
+    return apiRequest<{ summary: AnalyticsSummary }>(
+      `/api/v1/organizations/${orgId}/analytics/summary`
     );
   },
 };

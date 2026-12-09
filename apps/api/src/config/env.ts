@@ -33,6 +33,9 @@ const envSchema = z.object({
     .refine((v) => !isPlaceholder(v), "JWT_REFRESH_SECRET still contains a placeholder"),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  ANALYTICS_SERVICE_URL: z.string().trim().optional().default(""),
+  ANALYTICS_SERVICE_KEY: z.string().trim().optional().default(""),
+  ANALYTICS_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(500).max(60000).default(10000),
 });
 
 const parsed = envSchema.safeParse(process.env);
